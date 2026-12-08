@@ -66,6 +66,7 @@ import {
   withoutContextReferences,
 } from "./botModel";
 import { BotAttachment, BotAttachmentContext, BotFileSheet } from "./BotAttachments";
+import { BotMessageMenu, useLongPress, type BotMessageMenuTarget } from "./BotMessageMenu";
 import { useMessageReactions } from "./botReactions";
 import { formatBotDividerTime } from "./botTime";
 import { botsViewTransition } from "./botsTransition";
@@ -169,8 +170,7 @@ function AssistantBubble({
   animate,
   highlighted,
   compact,
-  revealed,
-  onToggleReveal,
+  onOpenMenu,
   onReply,
 }: {
   readonly message: Extract<BotChatMessage, { readonly type: "assistant_message" }>;
@@ -180,14 +180,14 @@ function AssistantBubble({
   readonly animate: boolean;
   readonly highlighted: boolean;
   readonly compact: boolean;
-  readonly revealed: boolean;
-  readonly onToggleReveal: () => void;
+  readonly onOpenMenu: (bubble: HTMLElement, copyText: string) => void;
   readonly onReply: (text: string) => void;
 }) {
   // Streaming text arrives on its own atom, so only this bubble re-renders while it grows.
   const liveText = useAssistantMessageText(threadRef, message.id) ?? message.text;
   const reactions = useMessageReactions(threadKey, message.id);
   const hasText = liveText.trim() !== "";
+  const longPress = useLongPress((bubble) => onOpenMenu(bubble, liveText));
 
   return (
     <div
@@ -203,7 +203,7 @@ function AssistantBubble({
           <div
             className={cn("bots-bubble relative px-5 py-4", highlighted && "bots-msg-flash")}
             dir="auto"
-            onClick={compact ? onToggleReveal : undefined}
+            {...(compact && !message.streaming ? longPress : {})}
           >
             <BotReactionBadge threadKey={threadKey} messageId={message.id} side="right" />
             <ChatMarkdown
@@ -220,13 +220,13 @@ function AssistantBubble({
           <BotAttachment key={attachment.id} attachment={attachment} />
         ))}
       </div>
-      {hasText && !message.streaming ? (
+      {hasText && !message.streaming && !compact ? (
         <BotMessageActionRail
           threadKey={threadKey}
           messageId={message.id}
           side="right"
           copyText={liveText}
-          revealed={revealed}
+          revealed={false}
           onReply={() => onReply(liveText)}
         />
       ) : null}
@@ -240,8 +240,7 @@ function UserBubble({
   animate,
   highlighted,
   compact,
-  revealed,
-  onToggleReveal,
+  onOpenMenu,
   onReply,
   onJumpToQuote,
 }: {
@@ -250,14 +249,14 @@ function UserBubble({
   readonly animate: boolean;
   readonly highlighted: boolean;
   readonly compact: boolean;
-  readonly revealed: boolean;
-  readonly onToggleReveal: () => void;
+  readonly onOpenMenu: (bubble: HTMLElement, copyText: string) => void;
   readonly onReply: (text: string) => void;
   readonly onJumpToQuote: (quote: string) => void;
 }) {
   const rawText = withoutContextReferences(message.text);
   const { quote, body } = parseBotReplyMessage(rawText);
   const reactions = useMessageReactions(threadKey, message.id);
+  const longPress = useLongPress((bubble) => onOpenMenu(bubble, body));
 
   return (
     <div
@@ -268,13 +267,13 @@ function UserBubble({
         animate && "bots-msg-in",
       )}
     >
-      {body !== "" ? (
+      {body !== "" && !compact ? (
         <BotMessageActionRail
           threadKey={threadKey}
           messageId={message.id}
           side="left"
           copyText={body}
-          revealed={revealed}
+          revealed={false}
           onReply={() => onReply(body)}
         />
       ) : null}
@@ -299,7 +298,7 @@ function UserBubble({
               highlighted && "bots-msg-flash",
             )}
             dir="auto"
-            onClick={compact ? onToggleReveal : undefined}
+            {...(compact ? longPress : {})}
           >
             <BotReactionBadge threadKey={threadKey} messageId={message.id} side="left" />
             {body}
@@ -448,7 +447,8 @@ export function BotChat({
   }>({ threadKey: activeThreadId ?? "new", request: null });
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [openFile, setOpenFile] = useState<ChatAttachment | null>(null);
-  const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
+  const [messageMenu, setMessageMenu] = useState<BotMessageMenuTarget | null>(null);
+  const [chatRoot, setChatRoot] = useState<HTMLDivElement | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const threadKey = activeThreadId ?? "new";
   const reactionThreadKey = `${environmentId}:${project.id}:${threadKey}`;
@@ -466,7 +466,6 @@ export function BotChat({
     if (preview === "") return;
     setEditingQueuedRun(null);
     setReplyTarget({ messageId, authorName, preview });
-    setRevealedMessageId(null);
     composerInputRef.current?.focus();
   };
 
@@ -726,7 +725,7 @@ export function BotChat({
     <BotAttachmentContext
       value={{ environmentId, onExpand: setExpandedImage, onOpenFile: setOpenFile }}
     >
-      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+      <div ref={setChatRoot} className="relative flex h-full min-h-0 flex-col overflow-hidden">
         <div
           aria-hidden="true"
           className={cn(
@@ -881,11 +880,15 @@ export function BotChat({
                   animate={timelineMotion.enteringKeys.has(row.key)}
                   highlighted={highlightedMessageId === row.message.id}
                   compact={compact}
-                  revealed={revealedMessageId === row.message.id}
-                  onToggleReveal={() =>
-                    setRevealedMessageId((current) =>
-                      current === row.message.id ? null : row.message.id,
-                    )
+                  onOpenMenu={(bubble, copyText) =>
+                    setMessageMenu({
+                      threadKey: reactionThreadKey,
+                      messageId: row.message.id,
+                      side: "end",
+                      copyText,
+                      bubble,
+                      onReply: () => startReply(row.message.id, gt`You`, copyText),
+                    })
                   }
                   onReply={(text) => startReply(row.message.id, gt`You`, text)}
                   onJumpToQuote={jumpToQuotedMessage}
@@ -900,11 +903,15 @@ export function BotChat({
                   animate={timelineMotion.enteringKeys.has(row.key)}
                   highlighted={highlightedMessageId === row.message.id}
                   compact={compact}
-                  revealed={revealedMessageId === row.message.id}
-                  onToggleReveal={() =>
-                    setRevealedMessageId((current) =>
-                      current === row.message.id ? null : row.message.id,
-                    )
+                  onOpenMenu={(bubble, copyText) =>
+                    setMessageMenu({
+                      threadKey: reactionThreadKey,
+                      messageId: row.message.id,
+                      side: "start",
+                      copyText,
+                      bubble,
+                      onReply: () => startReply(row.message.id, project.title, copyText),
+                    })
                   }
                   onReply={(text) => startReply(row.message.id, project.title, text)}
                 />
@@ -1017,6 +1024,14 @@ export function BotChat({
 
         {expandedImage !== null ? (
           <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
+        ) : null}
+        {messageMenu !== null && chatRoot !== null ? (
+          <BotMessageMenu
+            key={messageMenu.messageId}
+            target={messageMenu}
+            container={chatRoot}
+            onClose={() => setMessageMenu(null)}
+          />
         ) : null}
         {openFile !== null ? (
           <BotFileSheet

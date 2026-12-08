@@ -16,11 +16,14 @@ import { useState } from "react";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "../hooks/useSettings";
 import { useNavigateToMainApp } from "../components/sidebar/mainAppLocation";
+import { environmentCatalog } from "../connection/catalog";
+import { useAtomCommand } from "../state/use-atom-command";
 
 import { BotAvatar, MainBotBadge } from "./BotAvatar";
 import { formatBotListTime } from "./botTime";
 import { filterBotList, previewText, type BotListEntry } from "./botModel";
 import { botsViewTransition } from "./botsTransition";
+import { BotsPullIndicator, useBotsPullToRefresh } from "./useBotsPullToRefresh";
 import { focusWithoutKeyboardPan } from "./useBotsVisualViewport";
 
 function BotRow({
@@ -226,6 +229,15 @@ export function BotList({
   const gt = useGT();
   const navigate = useNavigate();
   const navigateToCode = useNavigateToMainApp();
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+  // Everything here is live; a pull reconnects at once if the link dropped while backgrounded.
+  const pullRef = useBotsPullToRefresh(() =>
+    Promise.all(
+      [...new Set(entries.map((entry) => entry.project.environmentId))].map((environmentId) =>
+        retryEnvironment(environmentId),
+      ),
+    ),
+  );
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const shown = filterBotList(entries, query);
@@ -447,26 +459,29 @@ export function BotList({
           variant === "screen" ? "bots-list-inset-compact" : "pt-16 pb-24",
         )}
       >
-        {main !== undefined ? (
-          <div className={variant === "screen" ? "pt-1 pb-4" : "pt-1 pb-5"}>
-            <MainBotCard entry={main} active={activeKey === keyOf(main)} variant={variant} />
+        <div ref={variant === "screen" ? pullRef : undefined} className="relative">
+          {variant === "screen" ? <BotsPullIndicator /> : null}
+          {main !== undefined ? (
+            <div className={variant === "screen" ? "pt-1 pb-4" : "pt-1 pb-5"}>
+              <MainBotCard entry={main} active={activeKey === keyOf(main)} variant={variant} />
+            </div>
+          ) : null}
+          <div className={cn("flex flex-col", variant === "screen" ? "gap-0.5" : "gap-0.5")}>
+            {rest.map((entry) => (
+              <BotRow
+                key={keyOf(entry)}
+                entry={entry}
+                active={activeKey === keyOf(entry)}
+                variant={variant}
+              />
+            ))}
           </div>
-        ) : null}
-        <div className={cn("flex flex-col", variant === "screen" ? "gap-0.5" : "gap-0.5")}>
-          {rest.map((entry) => (
-            <BotRow
-              key={keyOf(entry)}
-              entry={entry}
-              active={activeKey === keyOf(entry)}
-              variant={variant}
-            />
-          ))}
+          {shown.length === 0 && query !== "" ? (
+            <p className="px-4 py-10 text-center text-sm text-bots-muted">
+              <T>No bots match your search.</T>
+            </p>
+          ) : null}
         </div>
-        {shown.length === 0 && query !== "" ? (
-          <p className="px-4 py-10 text-center text-sm text-bots-muted">
-            <T>No bots match your search.</T>
-          </p>
-        ) : null}
       </div>
 
       {variant === "screen" ? (

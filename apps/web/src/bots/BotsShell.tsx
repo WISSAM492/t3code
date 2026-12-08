@@ -3,7 +3,7 @@ import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
 import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { Outlet, useMatch, useParams } from "@tanstack/react-router";
+import { Outlet, useMatch, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 
@@ -19,6 +19,12 @@ import { BotBrowserSheet } from "./BotBrowserSheet";
 import { BotList } from "./BotList";
 import { botAccent } from "./botModel";
 import { findBotEntry, useBotList } from "./useBots";
+import {
+  blockShellZoom,
+  installSwipeBack,
+  isStandaloneApp,
+  replaceBotsHistory,
+} from "./botsNativeFeel";
 import { useBotsVisualViewport } from "./useBotsVisualViewport";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "t3code:bots-sidebar-collapsed";
@@ -46,6 +52,9 @@ export function BotsShell() {
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const [browserOpen, setBrowserOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const screenLayerRef = useRef<HTMLDivElement | null>(null);
+  const listLayerRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
   useBotsVisualViewport(shellRef, compact);
   const toggleCollapsed = () => {
     const next = !collapsed;
@@ -77,6 +86,28 @@ export function BotsShell() {
   // From the rendered match, not the pending location: a screen transition snapshots the old
   // screen after navigation starts.
   const onIndex = useMatch({ from: "/bots/", shouldThrow: false }) !== undefined;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs document gesture listeners and a history.pushState wrapper while the phone shell is mounted
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!compact || shell === null) return;
+    const cleanups = [blockShellZoom(shell)];
+    if (isStandaloneApp()) {
+      cleanups.push(
+        replaceBotsHistory(),
+        installSwipeBack({
+          screen: () => screenLayerRef.current,
+          under: () => listLayerRef.current,
+          canSwipe: () =>
+            document.querySelector('[data-bots-motion="profile-sheet"], [role="dialog"]') === null,
+          onBack: () => navigate({ to: "/bots" }),
+        }),
+      );
+    }
+    return () => {
+      for (const cleanup of cleanups) cleanup();
+    };
+  }, [compact, navigate]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs document PWA manifest, apple-touch-icon, iOS standalone meta tags, title, and theme-color while mounted on /bots
   useEffect(() => {
@@ -179,7 +210,7 @@ export function BotsShell() {
         ref={shellRef}
         className={cn(
           "bots-shell flex min-h-0 w-full min-w-0",
-          compact ? "bots-viewport-lock" : "h-dvh",
+          compact ? "bots-viewport-lock bots-native-touch" : "h-dvh",
         )}
         style={style}
       >
@@ -204,13 +235,32 @@ export function BotsShell() {
           </aside>
         ) : null}
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {compact && onIndex ? (
-            <BotList
-              entries={entries}
-              activeKey={null}
-              variant="screen"
-              onOpenBrowser={() => setBrowserOpen(true)}
-            />
+          {compact ? (
+            <>
+              {/* The list stays mounted under a bot's screen, keeping its scroll position and
+                  giving the back swipe something real to reveal. */}
+              <div
+                ref={listLayerRef}
+                className="bots-stack-under absolute inset-0 flex flex-col"
+                data-covered={onIndex ? undefined : ""}
+                inert={!onIndex}
+              >
+                <BotList
+                  entries={entries}
+                  activeKey={null}
+                  variant="screen"
+                  onOpenBrowser={() => setBrowserOpen(true)}
+                />
+              </div>
+              {onIndex ? null : (
+                <div
+                  ref={screenLayerRef}
+                  className="bots-stack-screen absolute inset-0 z-10 flex flex-col bg-bots-bg"
+                >
+                  <Outlet />
+                </div>
+              )}
+            </>
           ) : (
             <Outlet />
           )}

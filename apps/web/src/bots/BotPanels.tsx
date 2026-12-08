@@ -50,6 +50,7 @@ import { useBotBrowser } from "./BotBrowserContext";
 import { BotSwitch } from "./BotSwitch";
 import { isThreadRunning, type BotListEntry } from "./botModel";
 import { resolveBotDefaults } from "./botDefaults";
+import { BotsPullIndicator, useBotsPullToRefresh } from "./useBotsPullToRefresh";
 
 const FilePreviewPanel = lazy(() => import("../components/files/FilePreviewPanel"));
 const EMPTY_KEYBINDINGS: ResolvedKeybindingsConfig = [];
@@ -120,6 +121,7 @@ export function BotLibraryPanel({
     }),
     resolve,
   );
+  const pullRef = useBotsPullToRefresh(() => listing.refresh());
   const canEditOpenFile = openFile !== null && !isNonTextLibraryFile(openFile);
   const file = useEnvironmentQuery(
     canEditOpenFile
@@ -280,7 +282,8 @@ export function BotLibraryPanel({
   }
 
   return (
-    <div className="flex flex-col">
+    <div ref={pullRef} className="relative flex flex-col">
+      <BotsPullIndicator />
       <PanelHeader title={gt`Library`} onBack={onBack} />
       <p className="px-1 pb-3 text-xs break-all text-bots-muted">
         {directory === "" ? workspaceRoot : `${workspaceRoot}/${directory}`}
@@ -459,6 +462,7 @@ export function BotRoutinesPanel({
     serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
     resolve,
   );
+  const pullRef = useBotsPullToRefresh(() => tasksQuery.refresh());
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const defaults = resolveBotDefaults(settings, entry.project.id);
   const setEnabled = useAtomCommand(
@@ -596,7 +600,8 @@ export function BotRoutinesPanel({
     void setEnabled({ environmentId, input: { id: task.id, enabled } });
 
   return (
-    <div className="flex flex-col">
+    <div ref={pullRef} className="relative flex flex-col">
+      <BotsPullIndicator />
       <PanelHeader title={gt`Routines`} onBack={onBack} />
       {needsApprovalWarning ? (
         <div className="bots-group mb-3 flex items-start gap-2.5 px-3.5 py-3 text-xs leading-relaxed text-bots-muted">
@@ -827,6 +832,7 @@ export function BotSkillsPanel({
   const resolve = useMessages();
   const { environmentId, workspaceRoot } = entry.project;
   const { skills, refresh, isPending } = useBotSkills(entry);
+  const pullRef = useBotsPullToRefresh(refresh);
   const writeFile = useAtomCommand(projectEnvironment.writeFile, "bot skill save");
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<string | null>(null);
@@ -956,7 +962,8 @@ export function BotSkillsPanel({
   }
 
   return (
-    <div className="flex flex-col">
+    <div ref={pullRef} className="relative flex flex-col">
+      <BotsPullIndicator />
       <PanelHeader title={gt`Skills`} onBack={onBack} />
       <div className="bots-group">
         {skills.map((skill) => (

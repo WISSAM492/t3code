@@ -4,6 +4,7 @@ import { CheckIcon, CopyIcon, ReplyIcon, SmileIcon, SmilePlusIcon } from "lucide
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 
 import {
   EXTRA_BOT_REACTIONS,
@@ -166,10 +167,14 @@ export function BotMessageActionRail({
 
   const copy = () => {
     if (copyText.trim() === "") return;
-    void navigator.clipboard.writeText(copyText).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1_400);
-    });
+    void writeTextToClipboard(copyText).then(
+      (didCopy) => {
+        if (!didCopy) return;
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1_400);
+      },
+      () => undefined,
+    );
   };
 
   const reactButton = (

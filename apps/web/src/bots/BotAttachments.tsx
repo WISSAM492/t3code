@@ -241,7 +241,7 @@ export function BotFileSheet({
           </span>
           <div ref={setActionsSlot} className="flex shrink-0 items-center gap-1" />
         </header>
-        <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div className="relative min-h-0 flex-1 overflow-hidden" data-bots-selectable>
           {attachment.sizeBytes > 0 ? (
             <AttachmentFilePreview
               name={attachment.name}

@@ -3158,7 +3158,157 @@ code {
   }
 }
 
-/* Phones: the shell tracks the visual viewport synchronously (see useBotsVisualViewport). */
+/* Phones behave like an app, not a page: no text selection or long-press callouts on the chrome,
+   no tap flash, and no pinch or double-tap zoom (see botsNativeFeel.ts). Fields and opened
+   documents stay selectable; message text is copied from its long-press menu. */
+@utility bots-native-touch {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-x pan-y;
+
+  &
+    :is(
+      input,
+      textarea,
+      [contenteditable="true"],
+      [data-bots-selectable],
+      [data-bots-selectable] *
+    ) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* Long-press message menu (BotMessageMenu): a full-screen blur is safe; the iOS halo only
+   bleeds around small blurred elements. */
+@keyframes bots-menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bots-menu-lift {
+  from {
+    transform: translate3d(0, var(--bots-lift-from, 0px), 0) scale(1);
+  }
+}
+
+@keyframes bots-menu-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@utility bots-menu-backdrop {
+  background: rgb(0 0 0 / 0.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+@utility bots-menu-lift {
+  transform: scale(1.03);
+  filter: drop-shadow(0 14px 32px rgb(0 0 0 / 0.38));
+}
+
+@utility bots-menu-lift-clipped {
+  -webkit-mask-image: linear-gradient(to bottom, black 78%, transparent);
+  mask-image: linear-gradient(to bottom, black 78%, transparent);
+}
+
+@utility bots-menu-in {
+  & .bots-menu-backdrop {
+    animation: bots-menu-fade 200ms ease-out both;
+  }
+
+  & .bots-menu-lift {
+    animation: bots-menu-lift 340ms var(--bots-ease-bounce) both;
+  }
+
+  & .bots-menu-pop {
+    animation: bots-menu-pop 280ms 60ms var(--bots-ease-bounce) both;
+  }
+}
+
+@utility bots-menu-out {
+  animation: bots-menu-fade 160ms ease-in reverse both;
+}
+
+@utility bots-menu-item {
+  display: flex;
+  height: 48px;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 16px;
+  font-size: 15px;
+  color: var(--bots-text);
+  transition: background-color var(--bots-dur-fast) ease;
+
+  &:active {
+    background: var(--bots-surface-hover);
+  }
+
+  & + & {
+    border-top: 1px solid var(--bots-divider);
+  }
+}
+
+@keyframes bots-pull-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* Pull-to-refresh spinner (useBotsPullToRefresh); it only spins while a refresh runs. */
+@utility bots-pull-indicator {
+  position: absolute;
+  top: -46px;
+  left: 50%;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  translate: -50% 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--bots-muted);
+  opacity: 0;
+  pointer-events: none;
+
+  & svg {
+    rotate: var(--bots-pull-turn, 0deg);
+    transition:
+      scale var(--bots-dur-fast) var(--bots-ease-bounce),
+      color var(--bots-dur-fast) ease;
+  }
+
+  &[data-armed] svg {
+    scale: 1.15;
+    color: var(--bots-text);
+  }
+
+  &[data-refreshing] svg {
+    animation: bots-pull-spin 700ms linear infinite;
+  }
+}
+
+/* The list under a bot's screen paints only while a back swipe reveals it. */
+@utility bots-stack-under {
+  &[data-covered]:not([data-revealed]) {
+    visibility: hidden;
+  }
+}
+
+@utility bots-stack-screen {
+  &[data-swiping] {
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+}
+
+/* Phones: the shell is the visual viewport (see useBotsVisualViewport), not the page. */
 @utility bots-viewport-lock {
   position: fixed;
   inset-inline: 0;

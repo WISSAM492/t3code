@@ -22,6 +22,7 @@ import { BotEditor } from "./BotEditor";
 import { isBotProject, newBotTemplate } from "./botModel";
 import { useSaveBot } from "./BotProfile";
 import { useBotList } from "./useBots";
+import { botsViewTransition } from "./botsTransition";
 
 /** Creates a bot: a plain folder under the bots root, its own project, and its prompt. */
 export function NewBotScreen() {
@@ -88,7 +89,7 @@ export function NewBotScreen() {
           initial={{ name: isFirst ? gt`Main Bot` : "", bot: template, modelSelection: null }}
           submitLabel={gt`Create bot`}
           busy={busy}
-          onCancel={() => void navigate({ to: "/bots" })}
+          onCancel={() => void navigate({ to: "/bots", viewTransition: botsViewTransition })}
           onSubmit={(draft) => {
             setBusy(true);
             void (async () => {

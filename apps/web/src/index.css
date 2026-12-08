@@ -2880,9 +2880,14 @@ code {
   --bots-text: #171717;
   --bots-muted: #6e6e73;
   --bots-faint: #a1a1a6;
-  --bots-glass: rgb(255 255 255 / 0.9);
+  --bots-glass: rgb(255 255 255 / 0.96);
   --bots-glass-border: rgb(0 0 0 / 0.06);
   --bots-glass-highlight: rgb(255 255 255 / 0.8);
+  --bots-glass-pressed: rgb(212 212 209 / 0.98);
+  /* The profile sheet shares the canvas: iOS paints the status bar one solid colour, so a
+     lighter sheet would show a band above it that cannot follow the open and close motion. */
+  --bots-sheet: #f6f6f5;
+  --bots-sheet-surface: #ffffff;
   --bots-glass-shadow: 0 1px 4px rgb(0 0 0 / 0.05);
   --bots-bubble-shadow: 0 1px 2px rgb(0 0 0 / 0.025);
   --bots-white-bot-fill: #171717;
@@ -2891,6 +2896,7 @@ code {
   --bots-unread: #3d7bfa;
   --bots-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --bots-ease-press: cubic-bezier(0.32, 0.72, 0, 1);
+  --bots-ease-bounce: cubic-bezier(0.34, 1.4, 0.64, 1);
   --bots-dur-fast: 150ms;
   --bots-dur-med: 210ms;
   --bots-dur-drawer: 220ms;
@@ -2917,25 +2923,29 @@ code {
     system-ui, sans-serif;
   font-family: var(--font-sans);
 
+  /* Matte dark charcoal canvas matching Grok Bot, so mascots and glass pills stand out cleanly. */
   @variant dark {
-    --bots-bg: #101011;
-    --bots-panel: #151516;
-    --bots-surface: #1d1d1f;
-    --bots-surface-elevated: #262629;
-    --bots-surface-hover: #2a2a2d;
-    --bots-border: rgb(255 255 255 / 0.06);
-    --bots-divider: rgb(255 255 255 / 0.07);
-    --bots-switch-off: #3a3a3d;
-    --bots-text: #efefef;
-    --bots-muted: #8e8e93;
-    --bots-faint: #5c5c60;
-    --bots-glass: rgb(36 36 39 / 0.9);
-    --bots-glass-border: rgb(255 255 255 / 0.07);
-    --bots-glass-highlight: rgb(255 255 255 / 0.07);
-    --bots-glass-shadow: 0 1px 4px rgb(0 0 0 / 0.14);
-    --bots-bubble-shadow: none;
-    --bots-white-bot-fill: #f4f4f2;
-    --bots-white-bot-eye: #121214;
+    --bots-bg: #141414;
+    --bots-panel: #121213;
+    --bots-surface: #1e1e20;
+    --bots-surface-elevated: #3b3b3e;
+    --bots-surface-hover: #46464a;
+    --bots-border: rgb(255 255 255 / 0.08);
+    --bots-divider: rgb(255 255 255 / 0.08);
+    --bots-switch-off: #39393d;
+    --bots-text: #f5f5f7;
+    --bots-muted: #9a9aa0;
+    --bots-faint: #636368;
+    --bots-glass: rgb(52 52 53 / 0.96);
+    --bots-glass-pressed: rgb(121 121 121 / 0.98);
+    --bots-sheet: #141414;
+    --bots-sheet-surface: #232325;
+    --bots-glass-border: rgb(255 255 255 / 0.11);
+    --bots-glass-highlight: rgb(255 255 255 / 0.14);
+    --bots-glass-shadow: 0 2px 10px rgb(0 0 0 / 0.24);
+    --bots-bubble-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+    --bots-white-bot-fill: #f6f6f5;
+    --bots-white-bot-eye: #141414;
     color-scheme: dark;
   }
 
@@ -2961,62 +2971,69 @@ code {
   }
 }
 
-/* Floating chrome: header, composer, back and unread pills. Static blur; nothing animates. */
+/* Floating chrome: header, composer, back and unread pills. No backdrop-filter: on iOS a small
+   blurred element with rounded corners bleeds a halo around itself. */
 @utility bots-glass {
+  --bots-press-scale: 1.07;
   background: var(--bots-glass);
   border: 1px solid var(--bots-glass-border);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
   box-shadow:
     inset 0 1px 0 var(--bots-glass-highlight),
     var(--bots-glass-shadow);
+
+  &:is(button, a):active:not(:disabled),
+  :is(button, a):active:not(:disabled) > & {
+    background: var(--bots-glass-pressed);
+  }
 }
 
-/* Progressive scrims behind floating chrome so scrolling messages melt away cleanly. */
+/* Standalone z-10 eased opacity scrims behind z-20 floating chrome.
+   Avoids backdrop-filter + mask-image, which on iOS WebKit blurs overlapping header buttons
+   and bleeds out-of-bounds pixels into the status bar and keyboard edges. */
 @utility bots-scrim-top {
-  isolation: isolate;
-
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(
-      to bottom,
-      var(--bots-bg) 0%,
-      color-mix(in srgb, var(--bots-bg) 88%, transparent) 46%,
-      color-mix(in srgb, var(--bots-bg) 38%, transparent) 78%,
-      transparent 100%
-    );
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
-    mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
-  }
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--bots-bg) 0%,
+    color-mix(in srgb, var(--bots-bg) 98%, transparent) 28%,
+    color-mix(in srgb, var(--bots-bg) 88%, transparent) 52%,
+    color-mix(in srgb, var(--bots-bg) 62%, transparent) 72%,
+    color-mix(in srgb, var(--bots-bg) 26%, transparent) 88%,
+    transparent 100%
+  );
 }
 
 @utility bots-scrim-bottom {
-  isolation: isolate;
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--bots-bg) 0%,
+    color-mix(in srgb, var(--bots-bg) 98%, transparent) 30%,
+    color-mix(in srgb, var(--bots-bg) 88%, transparent) 54%,
+    color-mix(in srgb, var(--bots-bg) 60%, transparent) 74%,
+    color-mix(in srgb, var(--bots-bg) 24%, transparent) 89%,
+    transparent 100%
+  );
+}
 
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: linear-gradient(
-      to top,
-      var(--bots-bg) 0%,
-      color-mix(in srgb, var(--bots-bg) 90%, transparent) 48%,
-      color-mix(in srgb, var(--bots-bg) 42%, transparent) 78%,
-      transparent 100%
-    );
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    -webkit-mask-image: linear-gradient(to top, black 0%, black 58%, transparent 100%);
-    mask-image: linear-gradient(to top, black 0%, black 58%, transparent 100%);
-  }
+/* The phone profile sits on a lifted sheet, a step lighter than the chat canvas. */
+@utility bots-sheet {
+  --bots-bg: var(--bots-sheet);
+  --bots-surface: var(--bots-sheet-surface);
+  background: var(--bots-bg);
+}
+
+/* Promotes floating chrome to its own compositor layer strictly above the z-10 scrims on iOS WebKit. */
+@utility bots-chrome-layer {
+  transform: translateZ(0);
 }
 
 @utility bots-pill {
@@ -3037,11 +3054,13 @@ code {
 
 @utility bots-press {
   transition:
-    transform var(--bots-dur-fast) var(--bots-ease-press),
-    opacity var(--bots-dur-fast) ease;
+    transform 260ms var(--bots-ease-bounce),
+    opacity var(--bots-dur-fast) ease,
+    background-color var(--bots-dur-fast) ease;
 
   &:active:not(:disabled) {
-    transform: scale(0.96);
+    transform: scale(var(--bots-press-scale, 0.96));
+    transition-duration: 120ms;
   }
 }
 
@@ -3126,12 +3145,150 @@ code {
 @utility bots-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--bots-surface-hover) transparent;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+
+  /* Touch screens scroll by flicking; a rail only crowds the bubbles at the edge. */
+  @media (pointer: coarse) {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+}
+
+/* Phones: the shell tracks the visual viewport synchronously (see useBotsVisualViewport). */
+@utility bots-viewport-lock {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  height: var(--bots-vvh, 100dvh);
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* iOS reports the keyboard's final height as it starts to slide; this rides along with it. */
+  transition: height 250ms cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+
+html:has(.bots-shell),
+html:has(.bots-shell) body,
+html[data-bots-viewport-lock],
+html[data-bots-viewport-lock] body {
+  background-color: #f6f6f5;
+  background-image: none;
+
+  @variant dark {
+    background-color: #141414;
+  }
+}
+
+html[data-bots-viewport-lock],
+html[data-bots-viewport-lock] body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* iOS 26 home-screen apps blur the top edge unless a fixed, opaque, full-width box sits there
+   (WebKit samples its background-color; background-clip:text keeps it invisible). Needs the
+   status bar style "default": with "black-translucent" WebKit draws the blur regardless. */
+@utility bots-ios-edge-fix {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 11px;
+  z-index: 2147483647;
+  pointer-events: none;
+  background-color: #f6f6f5;
+  -webkit-background-clip: text;
+  background-clip: text;
+
+  @variant dark {
+    background-color: #141414;
+  }
+}
+
+/* Chrome sits below the status bar or notch, and at least 12px from the top. */
+@utility bots-safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+/* Above the home indicator at rest; with the keyboard up the indicator is hidden behind it. */
+@utility bots-safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+
+  [data-keyboard-open] & {
+    padding-bottom: 8px;
+  }
+}
+
+/* Scrim heights sized to sit smoothly behind floating headers and footers. */
+@utility bots-scrim-top-chat-compact {
+  height: calc(max(env(safe-area-inset-top, 0px), 12px) + 124px);
+}
+
+@utility bots-scrim-top-chat {
+  height: 92px;
+}
+
+@utility bots-scrim-top-list-compact {
+  height: calc(max(env(safe-area-inset-top, 0px), 12px) + 74px);
+}
+
+@utility bots-scrim-top-list {
+  height: 76px;
+}
+
+@utility bots-scrim-bottom-chat {
+  height: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 136px);
+
+  [data-keyboard-open] & {
+    height: 144px;
+  }
+}
+
+@utility bots-scrim-bottom-list-compact {
+  height: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 84px);
+
+  [data-keyboard-open] & {
+    height: 92px;
+  }
+}
+
+@utility bots-scrim-bottom-list {
+  height: 82px;
+}
+
+/* The phone list clears its top bar and search pill, below the notch and above the indicator. */
+@utility bots-list-inset-compact {
+  padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 54px);
+  padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 88px);
+}
+
+/* The Main Bot floats on the canvas; hover and the open bot get a soft glow, not a box. */
+@utility bots-hero-glow {
+  background: transparent;
+  transition: background-color var(--bots-dur-fast) ease;
+
+  &:hover,
+  &[data-active] {
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--bots-text) 9%, transparent),
+      transparent
+    );
+  }
+}
+
+/* The phone chat's first message clears the floating header below the notch. */
+@utility bots-timeline-top-compact {
+  padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 96px);
 }
 
 @utility bots-main-badge {
   background: #f5a524;
   color: #ffffff;
-  box-shadow: 0 0 0 3px var(--bots-bg);
+  box-shadow: 0 0 0 3.5px var(--bots-bg);
 }
 
 @keyframes bots-mascot-float {
@@ -3443,4 +3600,77 @@ code {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Phone screen motion (see botsTransition.ts): pushes slide the whole screen like a native
+   navigation stack. */
+@keyframes bots-vt-slide-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes bots-vt-slide-to-end {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes bots-vt-recede {
+  to {
+    transform: translateX(-28%);
+    opacity: 0.55;
+  }
+}
+
+@keyframes bots-vt-return {
+  from {
+    transform: translateX(-28%);
+    opacity: 0.55;
+  }
+}
+
+@keyframes bots-vt-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+
+html:active-view-transition-type(bots-push, bots-pop) {
+  &::view-transition-old(root),
+  &::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation-fill-mode: both;
+    animation-duration: 440ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+html:active-view-transition-type(bots-push) {
+  &::view-transition-old(root) {
+    animation-name: bots-vt-recede;
+  }
+
+  &::view-transition-new(root) {
+    animation-name: bots-vt-slide-from-end;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+}
+
+html:active-view-transition-type(bots-pop) {
+  &::view-transition-old(root) {
+    z-index: 1;
+    animation-name: bots-vt-slide-to-end;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+
+  &::view-transition-new(root) {
+    animation-name: bots-vt-return;
+  }
+}
+
+/* The phone profile's close button dissolves in over the chat's back button. */
+[data-bots-motion="profile-sheet"] [data-bots-motion="profile-close"] {
+  animation: bots-vt-blur-in 220ms 90ms ease-out both;
 }

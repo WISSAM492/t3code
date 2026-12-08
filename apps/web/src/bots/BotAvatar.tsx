@@ -24,7 +24,6 @@ export function BotAvatar({
   bot,
   size = 40,
   className,
-  svgClassName,
   badge,
   expression = "idle",
   interactive = false,
@@ -32,7 +31,6 @@ export function BotAvatar({
   readonly bot: Pick<ProjectBot, "avatar"> | null | undefined;
   readonly size?: number;
   readonly className?: string;
-  readonly svgClassName?: string;
   /** Drawn at the bottom right, such as the main bot's star. */
   readonly badge?: React.ReactNode;
   readonly expression?: BloubExpressionId;
@@ -182,7 +180,6 @@ export function BotAvatar({
         className={cn(
           "overflow-visible",
           interactive && (expression === "thinking" ? "bots-mascot-thinking" : "bots-mascot-float"),
-          svgClassName,
         )}
       >
         <defs>
@@ -222,10 +219,10 @@ export function BotAvatar({
 export function MainBotBadge({ size }: { readonly size: number }) {
   return (
     <span
-      className="bots-main-badge absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full"
+      className="bots-main-badge absolute right-0 bottom-0 flex items-center justify-center rounded-full"
       style={{ width: size, height: size }}
     >
-      <svg viewBox="0 0 24 24" width={size * 0.55} height={size * 0.55} aria-hidden>
+      <svg viewBox="0 0 24 24" width={size * 0.54} height={size * 0.54} aria-hidden>
         <path
           fill="currentColor"
           d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"

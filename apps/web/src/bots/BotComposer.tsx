@@ -14,7 +14,7 @@ import {
   type UploadChatImageAttachment,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpIcon,
   CheckIcon,
@@ -64,14 +64,21 @@ import {
 import type { ExpandedImagePreview } from "../components/chat/ExpandedImagePreview";
 import { ProviderModelPicker } from "../components/chat/ProviderModelPicker";
 import type { EditQueuedRunRequest } from "../components/chat/QueuedRunsControl";
-import { TraitsPicker, readPromptUltrathink } from "../components/chat/TraitsPicker";
+import { readPromptUltrathink } from "../components/chat/TraitsPicker";
+import {
+  ComposerEffortColumn,
+  describeComposerEffort,
+} from "../components/chat/ComposerModelEffort";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   composerOtherFilesForPresentation,
   fileAttachmentStagingLimit,
   isPreviewableComposerVideo,
 } from "../components/chat/composerAttachmentFiles";
-import { getComposerPromptInjectionState } from "../components/chat/composerProviderState";
+import {
+  getComposerPromptInjectionState,
+  resolveComposerTraitsInput,
+} from "../components/chat/composerProviderState";
 import {
   countPreparingComposerImages,
   usePreparingComposerImages,
@@ -82,6 +89,7 @@ import { useComposerProviderModel } from "../components/chat/useComposerProvider
 import { toastManager } from "../components/ui/toast";
 
 import { resolveBotDefaults } from "./botDefaults";
+import { focusWithoutKeyboardPan } from "./useBotsVisualViewport";
 
 const MAX_ROWS_HEIGHT = 200;
 const EMPTY_IMAGES: ComposerImageAttachment[] = [];
@@ -165,6 +173,7 @@ export function BotComposer({
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const defaults = resolveBotDefaults(serverSettings, projectId);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const resolveMessage = useMessages();
 
   const composerDraftTarget = threadRef ?? DraftId.make(`bot-draft:${environmentId}:${projectId}`);
   const attachmentTargetKey = composerTargetKey(composerDraftTarget);
@@ -543,6 +552,22 @@ export function BotComposer({
     providerInstanceEntries.length > 0 &&
     selectedInstanceId !== NO_PROVIDER_MODEL_SELECTION.instanceId &&
     selectedModel !== "";
+  // One chip for model and effort, as in the coding composer: the effort rides in its label and
+  // its levels dock beside the model list.
+  const traitsInput = resolveComposerTraitsInput({
+    provider: selectedProvider,
+    instanceId: selectedInstanceId,
+    model: selectedModel,
+    models: selectedProviderModels,
+    modelOptions: selectedOptions,
+    reportedModelSelection: shell?.modelSelection ?? null,
+    promptUltrathink: readPromptUltrathink(activeText),
+    onPromptEdit: (edit) => setText((current) => edit(current)),
+    ...(threadRef !== null
+      ? { threadRef, onDraftModelOptionsChange: () => void applyThreadModelPick(threadRef) }
+      : { draftId: composerDraftTarget as DraftId }),
+  });
+  const effort = describeComposerEffort(traitsInput, settings.effortDisplay, "sm", resolveMessage);
 
   return (
     <div
@@ -673,12 +698,71 @@ export function BotComposer({
         </div>
       ) : null}
 
-      <div className="flex items-end gap-2">
+      <textarea
+        ref={textArea}
+        {...focusWithoutKeyboardPan}
+        rows={1}
+        dir="auto"
+        value={activeText}
+        disabled={disabled}
+        placeholder={editDraft !== null ? gt`Edit queued message…` : gt`Message ${{ botName }}`}
+        aria-label={editDraft !== null ? gt`Edit queued message` : gt`Message ${{ botName }}`}
+        className="bots-input bots-textarea-smooth max-h-50 min-h-10 w-full resize-none px-2 pt-1.5 pb-1 text-base leading-6 [unicode-bidi:plaintext]"
+        onChange={(event) => {
+          const nextValue = event.target.value;
+          if (editDraft !== null) {
+            setEditDraft({ ...editDraft, text: nextValue });
+          } else {
+            setText(nextValue);
+          }
+          resize(event.target);
+        }}
+        onPaste={(event) => {
+          if (editDraft !== null) return;
+          const pastedFiles = Array.from(event.clipboardData.files);
+          if (pastedFiles.length > 0) {
+            event.preventDefault();
+            void stageComposerAttachments(pastedFiles, { skipImageInlineChip: true });
+            return;
+          }
+          const plainText = event.clipboardData.getData("text/plain");
+          if (
+            plainText.length > 0 &&
+            foldPastedText(plainText, false, {
+              start: event.currentTarget.selectionStart ?? activeText.length,
+              end: event.currentTarget.selectionEnd ?? activeText.length,
+            })
+          ) {
+            event.preventDefault();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            if (editDraft !== null) {
+              event.preventDefault();
+              onCancelEditQueuedRun();
+              resetHeight();
+              return;
+            }
+            if (replyTo !== null) {
+              event.preventDefault();
+              onCancelReply();
+              return;
+            }
+          }
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void send();
+          }
+        }}
+      />
+
+      <div className="flex min-w-0 items-center gap-2">
         {editDraft === null ? (
           <>
             <button
               type="button"
-              className="bots-pill flex size-10 shrink-0 items-center justify-center bg-bots-surface-elevated"
+              className="bots-pill flex size-9 shrink-0 items-center justify-center bg-bots-surface-elevated"
               onClick={() => fileInput.current?.click()}
               aria-label={gt`Attach files`}
               disabled={disabled}
@@ -695,68 +779,38 @@ export function BotComposer({
             />
           </>
         ) : null}
-        <textarea
-          ref={textArea}
-          rows={1}
-          dir="auto"
-          value={activeText}
-          disabled={disabled}
-          placeholder={editDraft !== null ? gt`Edit queued message…` : gt`Message ${{ botName }}`}
-          aria-label={editDraft !== null ? gt`Edit queued message` : gt`Message ${{ botName }}`}
-          className="bots-input bots-prose bots-textarea-smooth max-h-50 min-h-10 min-w-0 flex-1 resize-none py-2"
-          onChange={(event) => {
-            const nextValue = event.target.value;
-            if (editDraft !== null) {
-              setEditDraft({ ...editDraft, text: nextValue });
-            } else {
-              setText(nextValue);
-            }
-            resize(event.target);
-          }}
-          onPaste={(event) => {
-            if (editDraft !== null) return;
-            const pastedFiles = Array.from(event.clipboardData.files);
-            if (pastedFiles.length > 0) {
-              event.preventDefault();
-              void stageComposerAttachments(pastedFiles, { skipImageInlineChip: true });
-              return;
-            }
-            const plainText = event.clipboardData.getData("text/plain");
-            if (
-              plainText.length > 0 &&
-              foldPastedText(plainText, false, {
-                start: event.currentTarget.selectionStart ?? activeText.length,
-                end: event.currentTarget.selectionEnd ?? activeText.length,
-              })
-            ) {
-              event.preventDefault();
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              if (editDraft !== null) {
-                event.preventDefault();
-                onCancelEditQueuedRun();
-                resetHeight();
-                return;
-              }
-              if (replyTo !== null) {
-                event.preventDefault();
-                onCancelReply();
-                return;
-              }
-            }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void send();
-            }
-          }}
-        />
+        {showPickers ? (
+          <ProviderModelPicker
+            environmentId={environmentId}
+            workspaceCwd={workspaceCwd}
+            activeInstanceId={selectedInstanceId}
+            model={selectedModel}
+            lockedProvider={null}
+            lockedContinuationGroupKey={lockedContinuationGroupKey}
+            instanceEntries={providerInstanceEntries}
+            modelOptionsByInstance={modelOptionsByInstance}
+            size="sm"
+            isComposerOwned
+            popupAlign="start"
+            disabled={disabled}
+            triggerClassName="h-9 min-w-0 max-w-64 shrink rounded-full bg-bots-surface-elevated px-3 text-bots-text hover:bg-bots-surface-hover"
+            triggerSuffix={effort.suffix}
+            triggerDetail={effort.detail}
+            effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+            onInstanceModelChange={handleModelPick}
+          />
+        ) : null}
+        {hasPreparingOrUploading ? (
+          <span className="shrink-0 text-xs text-bots-muted">
+            <T>Uploading…</T>
+          </span>
+        ) : null}
+        <span className="flex-1" />
         <div className="flex shrink-0 items-center gap-1.5">
           {running && canSend && editDraft === null ? (
             <button
               type="button"
-              className="bots-press flex size-10 shrink-0 items-center justify-center rounded-full bg-bots-surface-elevated text-bots-muted hover:text-bots-text"
+              className="bots-press flex size-9 shrink-0 items-center justify-center rounded-full bg-bots-surface-elevated text-bots-muted hover:text-bots-text"
               onClick={onStop}
               aria-label={gt`Stop`}
             >
@@ -766,7 +820,7 @@ export function BotComposer({
           {running && !canSend && editDraft === null ? (
             <button
               type="button"
-              className="bots-press bg-bot-fill text-bot-on-fill flex size-10 shrink-0 items-center justify-center rounded-full"
+              className="bots-press bg-bot-fill text-bot-on-fill flex size-9 shrink-0 items-center justify-center rounded-full"
               onClick={onStop}
               aria-label={gt`Stop`}
             >
@@ -776,7 +830,7 @@ export function BotComposer({
             <button
               type="button"
               className={cn(
-                "bots-press bg-bot-fill text-bot-on-fill flex size-10 shrink-0 items-center justify-center rounded-full",
+                "bots-press bg-bot-fill text-bot-on-fill flex size-9 shrink-0 items-center justify-center rounded-full",
                 canSend ? "scale-100 opacity-100" : "scale-90 opacity-35",
               )}
               onClick={() => void send()}
@@ -798,54 +852,6 @@ export function BotComposer({
           )}
         </div>
       </div>
-
-      {showPickers ? (
-        <div className="flex min-w-0 items-center gap-1 px-1.5 pb-0.5">
-          <ProviderModelPicker
-            environmentId={environmentId}
-            workspaceCwd={workspaceCwd}
-            activeInstanceId={selectedInstanceId}
-            model={selectedModel}
-            lockedProvider={null}
-            lockedContinuationGroupKey={lockedContinuationGroupKey}
-            instanceEntries={providerInstanceEntries}
-            modelOptionsByInstance={modelOptionsByInstance}
-            size="xs"
-            compact
-            disabled={disabled}
-            triggerClassName="max-w-44 rounded-full text-bots-muted hover:text-bots-text"
-            onInstanceModelChange={handleModelPick}
-          />
-          <TraitsPicker
-            provider={selectedProvider}
-            instanceId={selectedInstanceId}
-            models={selectedProviderModels}
-            model={selectedModel}
-            promptUltrathink={readPromptUltrathink(activeText)}
-            onPromptEdit={(edit) => setText((current) => edit(current))}
-            modelOptions={selectedOptions}
-            reportedModelSelection={shell?.modelSelection ?? null}
-            size="xs"
-            disabled={disabled}
-            triggerClassName="rounded-full text-bots-muted hover:text-bots-text"
-            {...(threadRef !== null
-              ? {
-                  threadRef,
-                  onDraftModelOptionsChange: () => {
-                    void applyThreadModelPick(threadRef);
-                  },
-                }
-              : {
-                  draftId: composerDraftTarget as DraftId,
-                })}
-          />
-          {hasPreparingOrUploading ? (
-            <span className="ms-auto shrink-0 text-xs text-bots-muted">
-              <T>Uploading…</T>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
 
       {previewFile !== null ? (
         <ComposerFilePreviewDialog

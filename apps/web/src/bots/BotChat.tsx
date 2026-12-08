@@ -15,9 +15,7 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   ArrowDownIcon,
   ChevronLeftIcon,
-  FileIcon,
   GlobeIcon,
-  ImageIcon,
   MessageSquarePlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
@@ -40,6 +38,7 @@ import {
   useAssistantMessageText,
   useEnvironmentSupportsServerBrowser,
   useThreadError,
+  useThreadStatus,
   useThreadShell,
   useTimelineVisibleTurnItems,
 } from "../state/entities";
@@ -57,10 +56,7 @@ import {
   buildBotTimeline,
   buildReplyExcerpt,
   deriveBotLiveActivity,
-  fileBadge,
-  fileTitle,
   formatBotReplyMessage,
-  formatFileSize,
   isThreadRunning,
   isThreadUnread,
   parseBotReplyMessage,
@@ -69,8 +65,10 @@ import {
   type BotListEntry,
   withoutContextReferences,
 } from "./botModel";
+import { BotAttachment, BotAttachmentContext, BotFileSheet } from "./BotAttachments";
 import { useMessageReactions } from "./botReactions";
 import { formatBotDividerTime } from "./botTime";
+import { botsViewTransition } from "./botsTransition";
 
 const NEAR_BOTTOM_PX = 96;
 const TITLE_MAX_LENGTH = 60;
@@ -163,34 +161,6 @@ function BotActiveBrowserPill({
   );
 }
 
-function AttachmentCard({ attachment }: { readonly attachment: ChatAttachment }) {
-  const image = attachment.type === "image";
-  const badge = fileBadge(attachment.name, attachment.mimeType);
-  return (
-    <div className="bots-bubble flex min-w-0 items-center gap-3.5 rounded-3xl px-4 py-3.5">
-      <span className="relative flex size-11 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl bg-bots-surface-elevated">
-        <span className="flex flex-1 items-center justify-center text-bots-muted">
-          {image ? <ImageIcon className="size-5" /> : <FileIcon className="size-5" />}
-        </span>
-        <span className="bg-bot-fill text-bot-on-fill flex w-full items-center justify-center py-0.5 text-4xs leading-none font-bold tracking-wide">
-          {badge}
-        </span>
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span
-          className="truncate text-left text-base font-medium [unicode-bidi:plaintext]"
-          dir="auto"
-        >
-          {fileTitle(attachment.name)}
-        </span>
-        <span className="text-xs text-bots-muted">
-          {badge} · {formatFileSize(attachment.sizeBytes)}
-        </span>
-      </span>
-    </div>
-  );
-}
-
 function AssistantBubble({
   message,
   threadKey,
@@ -247,7 +217,7 @@ function AssistantBubble({
           </div>
         ) : null}
         {(message.attachments ?? []).map((attachment) => (
-          <AttachmentCard key={attachment.id} attachment={attachment} />
+          <BotAttachment key={attachment.id} attachment={attachment} />
         ))}
       </div>
       {hasText && !message.streaming ? (
@@ -320,7 +290,7 @@ function UserBubble({
           </button>
         ) : null}
         {message.attachments.map((attachment) => (
-          <AttachmentCard key={attachment.id} attachment={attachment} />
+          <BotAttachment key={attachment.id} attachment={attachment} />
         ))}
         {body !== "" ? (
           <div
@@ -367,7 +337,7 @@ function BotTimelineContent({
 
   // Opens at the newest message and follows streaming growth while pinned. Remounts on
   // conversation switch via key={threadKey} so UI re-renders never yank scroll back to bottom.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes ResizeObserver on the message container to keep pinned scroll at bottom during streaming
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes ResizeObserver on the messages and the scroller to keep pinned scroll at bottom while replies stream and the keyboard opens
   useEffect(() => {
     const content = contentRef.current;
     const scrollElement = scrollerRef.current;
@@ -376,7 +346,8 @@ function BotTimelineContent({
     scrollElement.scrollTop = scrollElement.scrollHeight;
     lastScrollTopRef.current = scrollElement.scrollTop;
     let previousHeight = content.scrollHeight;
-    return observeResize(content, () => {
+    let previousViewport = scrollElement.clientHeight;
+    const stopContent = observeResize(content, () => {
       const nextHeight = content.scrollHeight;
       if (pinnedRef.current && nextHeight !== previousHeight) {
         scrollElement.scrollTop = scrollElement.scrollHeight;
@@ -384,6 +355,19 @@ function BotTimelineContent({
       }
       previousHeight = nextHeight;
     });
+    // A phone keyboard shrinks the scroller, not the content; the newest message stays in view.
+    const stopViewport = observeResize(scrollElement, () => {
+      const nextViewport = scrollElement.clientHeight;
+      if (pinnedRef.current && nextViewport !== previousViewport) {
+        scrollElement.scrollTop = scrollElement.scrollHeight;
+        lastScrollTopRef.current = scrollElement.scrollTop;
+      }
+      previousViewport = nextViewport;
+    });
+    return () => {
+      stopContent();
+      stopViewport();
+    };
   }, [lastScrollTopRef, pinnedRef, scrollerRef]);
 
   return (
@@ -422,7 +406,15 @@ export function BotChat({
   const { browserOpen, openBrowser } = useBotBrowser();
   const serverBrowserSupported = useEnvironmentSupportsServerBrowser(environmentId);
   const threadError = useThreadError(threadRef);
+  const threadStatus = useThreadStatus(threadRef);
   const rows = buildBotTimeline(items);
+  // Until the server confirms the conversation, no rows means "not loaded yet", not "empty".
+  const historyPending =
+    threadRef !== null &&
+    threadError === null &&
+    threadStatus !== "live" &&
+    threadStatus !== "deleted" &&
+    rows.length === 0;
   const running = isThreadRunning(shell);
   const defaults = resolveBotDefaults(
     useAtomValue(serverEnvironment.settingsValueAtom(environmentId)),
@@ -455,6 +447,7 @@ export function BotChat({
     readonly request: EditQueuedRunRequest | null;
   }>({ threadKey: activeThreadId ?? "new", request: null });
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
+  const [openFile, setOpenFile] = useState<ChatAttachment | null>(null);
   const [revealedMessageId, setRevealedMessageId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const threadKey = activeThreadId ?? "new";
@@ -730,282 +723,312 @@ export function BotChat({
   });
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
-      <div className="bots-scrim-top pointer-events-none absolute inset-x-0 top-0 z-10 pt-safe">
-        <div className="flex items-start gap-2 px-3.5 pt-3 pb-10">
-          <div className="pointer-events-auto flex w-24 shrink-0">
-            {compact ? (
-              <Link
-                to="/bots"
-                className="bots-glass bots-press flex h-11 items-center gap-1 rounded-full pr-3 pl-2"
-                aria-label={gt`Back to bots`}
-              >
-                <ChevronLeftIcon className="size-6" />
-                {otherUnreadCount > 0 ? (
-                  <span className="flex size-6 items-center justify-center rounded-full bg-bots-text text-xs font-semibold text-bots-bg">
-                    {otherUnreadCount}
+    <BotAttachmentContext
+      value={{ environmentId, onExpand: setExpandedImage, onOpenFile: setOpenFile }}
+    >
+      <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+        <div
+          aria-hidden="true"
+          className={cn(
+            "bots-scrim-top",
+            compact ? "bots-scrim-top-chat-compact" : "bots-scrim-top-chat",
+          )}
+        />
+        <div className="bots-safe-top bots-chrome-layer pointer-events-none absolute inset-x-0 top-0 z-20">
+          <div className="flex items-start gap-2 px-3.5 pb-4">
+            <div className="pointer-events-auto flex w-24 shrink-0">
+              {compact ? (
+                <Link
+                  to="/bots"
+                  viewTransition={botsViewTransition}
+                  data-bots-motion="header-lead"
+                  className="bots-glass bots-press flex h-11 items-center gap-1 rounded-full pr-3 pl-2"
+                  aria-label={gt`Back to bots`}
+                >
+                  <ChevronLeftIcon className="size-6" />
+                  {otherUnreadCount > 0 ? (
+                    <span className="flex size-6 items-center justify-center rounded-full bg-bots-text text-xs font-semibold text-bots-bg">
+                      {otherUnreadCount}
+                    </span>
+                  ) : null}
+                </Link>
+              ) : null}
+            </div>
+            <div className="flex min-w-0 flex-1 justify-center">
+              {compact ? (
+                <button
+                  type="button"
+                  onClick={onToggleProfile}
+                  className="bots-press pointer-events-auto flex max-w-full flex-col items-center"
+                  data-bots-motion="header-avatar"
+                  aria-expanded={profileOpen}
+                >
+                  <BotAvatar
+                    bot={project.bot}
+                    size={48}
+                    className="z-10 -mb-1.5"
+                    expression={running ? "thinking" : "idle"}
+                    interactive
+                  />
+                  <span
+                    data-bots-motion="header-title"
+                    className="bots-glass flex h-8.5 max-w-full items-center rounded-full px-3.5"
+                  >
+                    <span className="truncate text-sm font-medium" dir="auto">
+                      {project.title}
+                    </span>
                   </span>
-                ) : null}
-              </Link>
-            ) : null}
-          </div>
-          <div className="flex min-w-0 flex-1 justify-center">
-            {compact ? (
-              <button
-                type="button"
-                onClick={onToggleProfile}
-                className="bots-press pointer-events-auto flex max-w-full flex-col items-center"
-                aria-expanded={profileOpen}
-              >
-                <BotAvatar
-                  bot={project.bot}
-                  size={50}
-                  className="z-10 -mb-1.5"
-                  expression={running ? "thinking" : "idle"}
-                  interactive
-                />
-                <span className="bots-glass flex h-9 max-w-full items-center rounded-full px-4">
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onToggleProfile}
+                  className="bots-glass bots-press pointer-events-auto flex h-10.5 max-w-full items-center gap-2 rounded-full pr-4 pl-1.5"
+                  aria-expanded={profileOpen}
+                >
+                  <BotAvatar
+                    bot={project.bot}
+                    size={30}
+                    expression={running ? "thinking" : "idle"}
+                    interactive
+                  />
                   <span className="truncate text-sm font-semibold" dir="auto">
                     {project.title}
                   </span>
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={onToggleProfile}
-                className="bots-glass bots-press pointer-events-auto flex h-10.5 max-w-full items-center gap-2 rounded-full pr-4 pl-1.5"
-                aria-expanded={profileOpen}
-              >
-                <BotAvatar
-                  bot={project.bot}
-                  size={30}
-                  expression={running ? "thinking" : "idle"}
-                  interactive
-                />
-                <span className="truncate text-sm font-semibold" dir="auto">
-                  {project.title}
-                </span>
-              </button>
-            )}
-          </div>
-          <div className="pointer-events-auto flex w-24 shrink-0 justify-end gap-2">
-            <button
-              type="button"
-              className={cn(
-                "bots-glass bots-press flex items-center justify-center rounded-full",
-                compact ? "size-11" : "size-10.5",
+                </button>
               )}
-              onClick={startNewChat}
-              aria-label={gt`New chat`}
-            >
-              <MessageSquarePlusIcon className="size-4.5" />
-            </button>
-            {compact ? null : (
+            </div>
+            <div className="pointer-events-auto flex w-24 shrink-0 justify-end gap-2">
               <button
                 type="button"
-                className="bots-glass bots-press flex size-10.5 items-center justify-center rounded-full"
-                onClick={onToggleProfile}
-                aria-label={gt`Bot settings`}
+                className={cn(
+                  "bots-glass bots-press flex items-center justify-center rounded-full",
+                  compact ? "size-11" : "size-10.5",
+                )}
+                data-bots-motion="header-trail"
+                onClick={startNewChat}
+                aria-label={gt`New chat`}
               >
-                <SlidersHorizontalIcon className="size-4.5" />
+                <MessageSquarePlusIcon className="size-4.5" />
               </button>
-            )}
+              {compact ? null : (
+                <button
+                  type="button"
+                  className="bots-glass bots-press flex size-10.5 items-center justify-center rounded-full"
+                  onClick={onToggleProfile}
+                  aria-label={gt`Bot settings`}
+                >
+                  <SlidersHorizontalIcon className="size-4.5" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div
-        ref={scroller}
-        className="bots-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
-        onWheel={(event) => {
-          if (event.deltaY < 0) pinned.current = false;
-        }}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          const scrollTop = element.scrollTop;
-          const distanceFromBottom = element.scrollHeight - scrollTop - element.clientHeight;
-          const near = distanceFromBottom < NEAR_BOTTOM_PX;
-          if (distanceFromBottom <= 4) {
-            pinned.current = true;
-          } else if (scrollTop < lastScrollTop.current) {
-            pinned.current = false;
-          } else if (near && scrollTop > lastScrollTop.current) {
-            pinned.current = true;
-          }
-          lastScrollTop.current = scrollTop;
-          if (near !== atBottom) setAtBottom(near);
-        }}
-      >
-        <BotTimelineContent
-          key={threadKey}
-          scrollerRef={scroller}
-          pinnedRef={pinned}
-          lastScrollTopRef={lastScrollTop}
-          className={cn(
-            "mx-auto flex w-full max-w-3xl flex-col gap-3.5 px-4 pb-48",
-            compact ? "pt-28" : "pt-22",
-          )}
+        <div
+          ref={scroller}
+          className="bots-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
+          onWheel={(event) => {
+            if (event.deltaY < 0) pinned.current = false;
+          }}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            const scrollTop = element.scrollTop;
+            const distanceFromBottom = element.scrollHeight - scrollTop - element.clientHeight;
+            const near = distanceFromBottom < NEAR_BOTTOM_PX;
+            if (distanceFromBottom <= 4) {
+              pinned.current = true;
+            } else if (scrollTop < lastScrollTop.current) {
+              pinned.current = false;
+            } else if (near && scrollTop > lastScrollTop.current) {
+              pinned.current = true;
+            }
+            lastScrollTop.current = scrollTop;
+            if (near !== atBottom) setAtBottom(near);
+          }}
         >
-          {rows.length === 0 && !running ? (
-            <div className="flex flex-col items-center gap-3 py-24 text-center">
-              <BotAvatar bot={project.bot} size={76} interactive />
-              <p className="text-lg font-semibold" dir="auto">
-                {project.title}
-              </p>
-              <p className="max-w-xs text-sm text-bots-muted">
-                <T>Say hello. Your bot remembers this conversation and works in its own folder.</T>
-              </p>
-            </div>
-          ) : null}
-          {rows.map((row) =>
-            row.kind === "divider" ? (
-              <Divider key={row.key} at={row.at} />
-            ) : row.message.type === "user_message" ? (
-              <UserBubble
-                key={row.key}
-                message={row.message}
-                threadKey={reactionThreadKey}
-                animate={timelineMotion.enteringKeys.has(row.key)}
-                highlighted={highlightedMessageId === row.message.id}
-                compact={compact}
-                revealed={revealedMessageId === row.message.id}
-                onToggleReveal={() =>
-                  setRevealedMessageId((current) =>
-                    current === row.message.id ? null : row.message.id,
-                  )
-                }
-                onReply={(text) => startReply(row.message.id, gt`You`, text)}
-                onJumpToQuote={jumpToQuotedMessage}
-              />
-            ) : threadRef === null ? null : (
-              <AssistantBubble
-                key={row.key}
-                message={row.message}
-                threadKey={reactionThreadKey}
+          <BotTimelineContent
+            key={threadKey}
+            scrollerRef={scroller}
+            pinnedRef={pinned}
+            lastScrollTopRef={lastScrollTop}
+            className={cn(
+              "mx-auto flex w-full max-w-3xl flex-col gap-3.5 px-4 pb-48",
+              compact ? "bots-timeline-top-compact" : "pt-22",
+            )}
+          >
+            {rows.length === 0 && !running && !historyPending ? (
+              <div className="flex flex-col items-center gap-3 py-24 text-center">
+                <BotAvatar bot={project.bot} size={76} interactive />
+                <p className="text-lg font-semibold" dir="auto">
+                  {project.title}
+                </p>
+                <p className="max-w-xs text-sm text-bots-muted">
+                  <T>
+                    Say hello. Your bot remembers this conversation and works in its own folder.
+                  </T>
+                </p>
+              </div>
+            ) : null}
+            {rows.map((row) =>
+              row.kind === "divider" ? (
+                <Divider key={row.key} at={row.at} />
+              ) : row.message.type === "user_message" ? (
+                <UserBubble
+                  key={row.key}
+                  message={row.message}
+                  threadKey={reactionThreadKey}
+                  animate={timelineMotion.enteringKeys.has(row.key)}
+                  highlighted={highlightedMessageId === row.message.id}
+                  compact={compact}
+                  revealed={revealedMessageId === row.message.id}
+                  onToggleReveal={() =>
+                    setRevealedMessageId((current) =>
+                      current === row.message.id ? null : row.message.id,
+                    )
+                  }
+                  onReply={(text) => startReply(row.message.id, gt`You`, text)}
+                  onJumpToQuote={jumpToQuotedMessage}
+                />
+              ) : threadRef === null ? null : (
+                <AssistantBubble
+                  key={row.key}
+                  message={row.message}
+                  threadKey={reactionThreadKey}
+                  threadRef={threadRef}
+                  cwd={project.workspaceRoot}
+                  animate={timelineMotion.enteringKeys.has(row.key)}
+                  highlighted={highlightedMessageId === row.message.id}
+                  compact={compact}
+                  revealed={revealedMessageId === row.message.id}
+                  onToggleReveal={() =>
+                    setRevealedMessageId((current) =>
+                      current === row.message.id ? null : row.message.id,
+                    )
+                  }
+                  onReply={(text) => startReply(row.message.id, project.title, text)}
+                />
+              ),
+            )}
+            {liveActivity !== null ? (
+              <BotLiveActivityRow bot={project.bot} kind={liveActivity.kind} />
+            ) : null}
+            {threadError !== null && !running ? (
+              <div className="bots-bubble bots-msg-in self-start px-4.5 py-3 text-sm text-bots-muted">
+                {threadError}
+              </div>
+            ) : null}
+            {threadRef !== null ? (
+              <BotPendingRequests
+                environmentId={environmentId}
                 threadRef={threadRef}
                 cwd={project.workspaceRoot}
-                animate={timelineMotion.enteringKeys.has(row.key)}
-                highlighted={highlightedMessageId === row.message.id}
-                compact={compact}
-                revealed={revealedMessageId === row.message.id}
-                onToggleReveal={() =>
-                  setRevealedMessageId((current) =>
-                    current === row.message.id ? null : row.message.id,
-                  )
-                }
-                onReply={(text) => startReply(row.message.id, project.title, text)}
+                items={items}
               />
-            ),
-          )}
-          {liveActivity !== null ? (
-            <BotLiveActivityRow bot={project.bot} kind={liveActivity.kind} />
-          ) : null}
-          {threadError !== null && !running ? (
-            <div className="bots-bubble bots-msg-in self-start px-4.5 py-3 text-sm text-bots-muted">
-              {threadError}
-            </div>
-          ) : null}
-          {threadRef !== null ? (
-            <BotPendingRequests
-              environmentId={environmentId}
-              threadRef={threadRef}
-              cwd={project.workspaceRoot}
-              items={items}
-            />
-          ) : null}
-        </BotTimelineContent>
-      </div>
+            ) : null}
+          </BotTimelineContent>
+        </div>
 
-      <div className="bots-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-safe">
-        <div className="flex flex-col items-center gap-2.5 px-3.5 pt-10 pb-3.5">
-          <div
-            className={cn(
-              "bots-jump-pill",
-              atBottom
-                ? "pointer-events-none translate-y-2 scale-95 opacity-0"
-                : "pointer-events-auto translate-y-0 scale-100 opacity-100",
-            )}
-            aria-hidden={atBottom}
-          >
-            <button
-              type="button"
-              tabIndex={atBottom ? -1 : 0}
-              className="bots-glass bots-press flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-medium"
-              onClick={() => {
-                pinned.current = true;
-                scrollToBottom("smooth");
-              }}
-            >
-              <ArrowDownIcon className="text-bot-accent size-4" />
-              {newCount > 0 ? (
-                <span key={newCount} className="bots-jump-nudge text-bot-accent">
-                  {gt`${{ count: newCount }} new`}
-                </span>
-              ) : (
-                <T>Latest</T>
+        <div aria-hidden="true" className="bots-scrim-bottom bots-scrim-bottom-chat" />
+        <div className="bots-safe-bottom bots-chrome-layer pointer-events-none absolute inset-x-0 bottom-0 z-20">
+          <div className="flex flex-col items-center gap-2.5 px-3.5 pt-4">
+            <div
+              className={cn(
+                "bots-jump-pill",
+                atBottom
+                  ? "pointer-events-none translate-y-2 scale-95 opacity-0"
+                  : "pointer-events-auto translate-y-0 scale-100 opacity-100",
               )}
-            </button>
-          </div>
-          {threadRef !== null && serverBrowserSupported && !browserOpen ? (
-            <BotActiveBrowserPill threadRef={threadRef} onOpen={openBrowser} />
-          ) : null}
-          {activeThreadId !== null ? (
-            <div className="pointer-events-auto w-full max-w-3xl">
-              <QueuedRunsControl
-                environmentId={environmentId}
-                threadId={activeThreadId}
-                optimisticMessages={EMPTY_OPTIMISTIC_MESSAGES}
-                editingRunId={editingQueuedRun?.runId ?? null}
-                editBlockedReason={null}
-                timestampFormat={timestampFormat}
-                onEditQueuedRun={(request) => {
-                  setReplyTarget(null);
-                  setEditingQueuedRun(request);
-                  composerInputRef.current?.focus();
+              aria-hidden={atBottom}
+            >
+              <button
+                type="button"
+                tabIndex={atBottom ? -1 : 0}
+                className="bots-glass bots-press flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-medium"
+                onClick={() => {
+                  pinned.current = true;
+                  scrollToBottom("smooth");
                 }}
-                onCancelEdit={() => setEditingQueuedRun(null)}
-                onOpenThread={(targetThreadId, targetEnvId) =>
-                  void navigate({
-                    to: "/$environmentId/$threadId",
-                    params: {
-                      environmentId: targetEnvId ?? environmentId,
-                      threadId: targetThreadId,
-                    },
-                  })
-                }
-                onImageExpand={setExpandedImage}
+              >
+                <ArrowDownIcon className="text-bot-accent size-4" />
+                {newCount > 0 ? (
+                  <span key={newCount} className="bots-jump-nudge text-bot-accent">
+                    {gt`${{ count: newCount }} new`}
+                  </span>
+                ) : (
+                  <T>Latest</T>
+                )}
+              </button>
+            </div>
+            {threadRef !== null && serverBrowserSupported && !browserOpen ? (
+              <BotActiveBrowserPill threadRef={threadRef} onOpen={openBrowser} />
+            ) : null}
+            {activeThreadId !== null ? (
+              <div className="pointer-events-auto w-full max-w-3xl">
+                <QueuedRunsControl
+                  environmentId={environmentId}
+                  threadId={activeThreadId}
+                  optimisticMessages={EMPTY_OPTIMISTIC_MESSAGES}
+                  editingRunId={editingQueuedRun?.runId ?? null}
+                  editBlockedReason={null}
+                  timestampFormat={timestampFormat}
+                  onEditQueuedRun={(request) => {
+                    setReplyTarget(null);
+                    setEditingQueuedRun(request);
+                    composerInputRef.current?.focus();
+                  }}
+                  onCancelEdit={() => setEditingQueuedRun(null)}
+                  onOpenThread={(targetThreadId, targetEnvId) =>
+                    void navigate({
+                      to: "/$environmentId/$threadId",
+                      params: {
+                        environmentId: targetEnvId ?? environmentId,
+                        threadId: targetThreadId,
+                      },
+                    })
+                  }
+                  onImageExpand={setExpandedImage}
+                />
+              </div>
+            ) : null}
+            <div className="pointer-events-auto w-full max-w-3xl">
+              <BotComposer
+                environmentId={environmentId}
+                projectId={project.id}
+                workspaceCwd={project.workspaceRoot}
+                botName={project.title}
+                threadRef={threadRef}
+                shell={shell}
+                running={running}
+                disabled={false}
+                replyTo={replyTarget}
+                editingQueuedRun={editingQueuedRun}
+                inputRef={composerInputRef}
+                onCancelReply={() => setReplyTarget(null)}
+                onCancelEditQueuedRun={() => setEditingQueuedRun(null)}
+                onSaveEditedQueuedRun={handleSaveEditedQueuedRun}
+                onSend={send}
+                onStop={stop}
+                onExpandImage={setExpandedImage}
               />
             </div>
-          ) : null}
-          <div className="pointer-events-auto w-full max-w-3xl">
-            <BotComposer
-              environmentId={environmentId}
-              projectId={project.id}
-              workspaceCwd={project.workspaceRoot}
-              botName={project.title}
-              threadRef={threadRef}
-              shell={shell}
-              running={running}
-              disabled={false}
-              replyTo={replyTarget}
-              editingQueuedRun={editingQueuedRun}
-              inputRef={composerInputRef}
-              onCancelReply={() => setReplyTarget(null)}
-              onCancelEditQueuedRun={() => setEditingQueuedRun(null)}
-              onSaveEditedQueuedRun={handleSaveEditedQueuedRun}
-              onSend={send}
-              onStop={stop}
-              onExpandImage={setExpandedImage}
-            />
           </div>
         </div>
-      </div>
 
-      {expandedImage !== null ? (
-        <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
-      ) : null}
-    </div>
+        {expandedImage !== null ? (
+          <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
+        ) : null}
+        {openFile !== null ? (
+          <BotFileSheet
+            attachment={openFile}
+            environmentId={environmentId}
+            threadRef={threadRef}
+            compact={compact}
+            onClose={() => setOpenFile(null)}
+          />
+        ) : null}
+      </div>
+    </BotAttachmentContext>
   );
 }
 

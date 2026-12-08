@@ -14,6 +14,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 
 import { requestConfirmDialog } from "../confirmDialog";
 import { toastManager } from "../components/ui/toast";
@@ -107,9 +108,12 @@ export function useSaveBot() {
 export function BotProfile({
   entry,
   onClose,
+  closeSlot,
 }: {
   readonly entry: BotListEntry;
   readonly onClose: () => void;
+  /** Phone sheet: the close button lives here, outside the card that folds away. */
+  readonly closeSlot?: HTMLElement | null;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -158,6 +162,18 @@ export function BotProfile({
     void navigate({ to: "/bots" });
   };
 
+  const closeButton = (
+    <button
+      type="button"
+      data-bots-motion="profile-close"
+      className="bots-glass bots-press flex size-11 items-center justify-center rounded-full"
+      onClick={onClose}
+      aria-label={gt`Close`}
+    >
+      <XIcon className="size-5" />
+    </button>
+  );
+
   let body: React.ReactNode;
   if (view === "edit") {
     body = (
@@ -195,23 +211,20 @@ export function BotProfile({
   } else {
     body = (
       <div className="flex flex-col gap-6">
-        <div className="flex items-center">
-          <button
-            type="button"
-            className="bots-glass bots-press flex size-11 items-center justify-center rounded-full"
-            onClick={onClose}
-            aria-label={gt`Close`}
-          >
-            <XIcon className="size-5" />
-          </button>
+        <div className="flex h-11 items-center">
+          {closeSlot === undefined
+            ? closeButton
+            : closeSlot === null
+              ? null
+              : createPortal(closeButton, closeSlot)}
         </div>
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-3" data-bots-motion="profile-avatar">
           <BotAvatar
             bot={project.bot}
             size={112}
             expression={isThreadRunning(entry.thread) ? "thinking" : "idle"}
             interactive
-            badge={project.bot.isMain === true ? <MainBotBadge size={30} /> : undefined}
+            badge={project.bot.isMain === true ? <MainBotBadge size={24} /> : undefined}
           />
           <h2 className="text-center text-3xl font-semibold tracking-tight" dir="auto">
             {project.title}
@@ -302,8 +315,8 @@ export function BotProfile({
         : undefined;
 
   return (
-    <div className="pt-safe pb-safe">
-      <div className="mx-auto w-full max-w-md px-4 pt-4 pb-10">
+    <div className="bots-safe-top bots-safe-bottom">
+      <div className="mx-auto w-full max-w-md px-4 pb-10">
         <div key={view} className={panelMotion}>
           {body}
         </div>

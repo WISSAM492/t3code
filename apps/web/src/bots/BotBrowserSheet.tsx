@@ -335,7 +335,12 @@ function BotBrowserSession({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-bots-panel text-bots-text">
+    <div
+      className={cn(
+        "flex h-full min-h-0 flex-col text-bots-text",
+        compact ? "bg-bots-bg" : "bg-bots-panel",
+      )}
+    >
       <header className="flex shrink-0 flex-col gap-2 border-b border-bots-divider px-3 py-2.5 sm:px-4">
         <div className="flex items-center gap-2">
           {!compact ? navButtons : null}
@@ -591,7 +596,7 @@ export function BotBrowserSheet({
         role="dialog"
         aria-modal="true"
         aria-label={gt`Shared browser`}
-        className="bots-screen-in fixed inset-0 z-50 flex flex-col bg-bots-panel pt-safe pb-safe"
+        className="bots-screen-in fixed inset-0 z-50 flex flex-col bg-bots-bg pt-safe pb-safe"
       >
         <BotBrowserSession
           key={`${threadRef.environmentId}:${threadRef.threadId}`}

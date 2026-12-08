@@ -20,6 +20,8 @@ import { useNavigateToMainApp } from "../components/sidebar/mainAppLocation";
 import { BotAvatar, MainBotBadge } from "./BotAvatar";
 import { formatBotListTime } from "./botTime";
 import { filterBotList, previewText, type BotListEntry } from "./botModel";
+import { botsViewTransition } from "./botsTransition";
+import { focusWithoutKeyboardPan } from "./useBotsVisualViewport";
 
 function BotRow({
   entry,
@@ -38,34 +40,35 @@ function BotRow({
     <Link
       to="/bots/$environmentId/$projectId"
       params={{ environmentId: entry.project.environmentId, projectId: entry.project.id }}
+      viewTransition={botsViewTransition}
       className={cn(
         "flex items-center gap-3.5 rounded-2xl transition-colors hover:bg-bots-surface data-active:bg-bots-surface",
-        variant === "screen" ? "px-3.5 py-3" : "px-3 py-2.5",
+        variant === "screen" ? "px-3.5 py-2.5" : "px-3 py-2.5",
       )}
       data-active={active ? "" : undefined}
     >
       <BotAvatar
         bot={entry.project.bot}
-        size={variant === "screen" ? 50 : 46}
+        size={variant === "screen" ? 48 : 44}
         expression={entry.running ? "thinking" : "idle"}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           <span
-            className="min-w-0 flex-1 truncate text-left text-base font-semibold [unicode-bidi:plaintext]"
+            className="min-w-0 flex-1 truncate text-left text-base font-medium tracking-tight [unicode-bidi:plaintext]"
             dir="auto"
           >
             {entry.project.title}
           </span>
           {entry.thread !== null ? (
-            <span className="shrink-0 text-xs text-bots-muted">
+            <span className="shrink-0 text-xs font-normal text-bots-faint tabular-nums">
               {formatBotListTime(entry.lastActivityAt, timestampFormat, resolve)}
             </span>
           ) : null}
         </span>
         <span className="flex items-center gap-2">
           <span
-            className="min-w-0 flex-1 truncate text-left text-sm text-bots-muted [unicode-bidi:plaintext]"
+            className="min-w-0 flex-1 truncate text-left text-sm leading-snug text-bots-muted [unicode-bidi:plaintext]"
             dir="auto"
           >
             {entry.running ? <T>Working…</T> : preview}
@@ -86,13 +89,14 @@ function MainBotCard({
   readonly active: boolean;
   readonly variant: "sidebar" | "screen";
 }) {
-  const avatarSize = variant === "screen" ? 96 : 86;
-  const badgeSize = variant === "screen" ? 28 : 26;
+  const avatarSize = variant === "screen" ? 92 : 84;
+  const badgeSize = variant === "screen" ? 22 : 20;
   return (
     <Link
       to="/bots/$environmentId/$projectId"
       params={{ environmentId: entry.project.environmentId, projectId: entry.project.id }}
-      className="mx-auto flex w-fit flex-col items-center gap-2.5 rounded-3xl px-6 py-4 transition-colors hover:bg-bots-surface data-active:bg-bots-surface"
+      viewTransition={botsViewTransition}
+      className="bots-hero-glow mx-auto flex w-fit flex-col items-center gap-2.5 rounded-full px-8 py-3"
       data-active={active ? "" : undefined}
     >
       <BotAvatar
@@ -166,7 +170,7 @@ function BotRailItem({
               {entry.project.title}
             </span>
             {entry.thread !== null ? (
-              <span className="shrink-0 text-xs text-bots-muted">
+              <span className="shrink-0 text-xs text-bots-faint tabular-nums">
                 {formatBotListTime(entry.lastActivityAt, timestampFormat, resolve)}
               </span>
             ) : null}
@@ -193,7 +197,7 @@ function BotRailItem({
           bot={entry.project.bot}
           size={isMain ? 40 : 38}
           expression={entry.running ? "thinking" : "idle"}
-          badge={isMain ? <MainBotBadge size={18} /> : undefined}
+          badge={isMain ? <MainBotBadge size={16} /> : undefined}
         />
         {entry.unread ? (
           <span className="bg-bots-unread ring-bots-panel absolute top-1.5 right-1.5 size-2.5 rounded-full ring-2" />
@@ -236,7 +240,7 @@ export function BotList({
   if (variant === "sidebar" && collapsed) {
     return (
       <TooltipPrimitive.Provider delay={120} closeDelay={80}>
-        <div className="relative flex h-full min-h-0 flex-col items-center">
+        <div className="relative flex h-full min-h-0 flex-col items-center overflow-hidden">
           <div className="bots-scroll flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto px-1 pt-5 pb-56 scrollbar-gutter-both">
             {main !== undefined ? (
               <>
@@ -258,7 +262,8 @@ export function BotList({
             </div>
           </div>
 
-          <div className="bots-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10">
+          <div aria-hidden="true" className="bots-scrim-bottom bots-scrim-bottom-list" />
+          <div className="bots-chrome-layer pointer-events-none absolute inset-x-0 bottom-0 z-20">
             <div className="flex flex-col items-center gap-1.5 pt-8 pb-4">
               <RailTooltip
                 content={
@@ -270,7 +275,9 @@ export function BotList({
                 <button
                   type="button"
                   className="bots-pill pointer-events-auto flex size-10 items-center justify-center text-bots-muted hover:text-bots-text"
-                  onClick={() => void navigate({ to: "/bots/new" })}
+                  onClick={() =>
+                    void navigate({ to: "/bots/new", viewTransition: botsViewTransition })
+                  }
                   aria-label={gt`New bot`}
                 >
                   <PlusIcon className="size-4.5" />
@@ -352,8 +359,13 @@ export function BotList({
   }
 
   const searchField = (
-    <label className="bots-glass flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-4">
-      <SearchIcon className="size-4 shrink-0 text-bots-muted" />
+    <label
+      className={cn(
+        "bots-glass flex min-w-0 flex-1 items-center gap-2.5 rounded-full px-4",
+        variant === "screen" ? "h-12" : "h-11",
+      )}
+    >
+      <SearchIcon className="size-4.5 shrink-0 text-bots-muted" />
       <input
         autoFocus={variant === "sidebar"}
         value={query}
@@ -361,6 +373,7 @@ export function BotList({
         placeholder={gt`Search`}
         aria-label={gt`Search bots`}
         className="bots-input min-w-0 flex-1 text-base"
+        {...focusWithoutKeyboardPan}
         dir="auto"
       />
       {variant === "sidebar" ? (
@@ -372,9 +385,16 @@ export function BotList({
   );
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
-      <div className="bots-scrim-top pointer-events-none absolute inset-x-0 top-0 z-10 pt-safe">
-        <div className="flex items-center gap-2 px-4 pt-3.5 pb-5">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+      <div
+        aria-hidden="true"
+        className={cn(
+          "bots-scrim-top",
+          variant === "screen" ? "bots-scrim-top-list-compact" : "bots-scrim-top-list",
+        )}
+      />
+      <div className="bots-safe-top bots-chrome-layer pointer-events-none absolute inset-x-0 top-0 z-20">
+        <div className="flex items-center gap-2 px-4 pb-3">
           {variant === "screen" ? (
             <button
               type="button"
@@ -413,7 +433,7 @@ export function BotList({
               "bots-glass bots-press pointer-events-auto flex items-center justify-center rounded-full",
               variant === "screen" ? "size-11" : "size-10",
             )}
-            onClick={() => void navigate({ to: "/bots/new" })}
+            onClick={() => void navigate({ to: "/bots/new", viewTransition: botsViewTransition })}
             aria-label={gt`New bot`}
           >
             <PlusIcon className={variant === "screen" ? "size-5" : "size-4.5"} />
@@ -424,15 +444,15 @@ export function BotList({
       <div
         className={cn(
           "bots-scroll min-h-0 flex-1 overflow-y-auto px-2.5",
-          variant === "screen" ? "pt-18 pb-28" : "pt-16 pb-24",
+          variant === "screen" ? "bots-list-inset-compact" : "pt-16 pb-24",
         )}
       >
         {main !== undefined ? (
-          <div className={variant === "screen" ? "pt-3 pb-7" : "pt-2 pb-6"}>
+          <div className={variant === "screen" ? "pt-1 pb-4" : "pt-1 pb-5"}>
             <MainBotCard entry={main} active={activeKey === keyOf(main)} variant={variant} />
           </div>
         ) : null}
-        <div className={cn("flex flex-col", variant === "screen" ? "gap-1" : "gap-0.5")}>
+        <div className={cn("flex flex-col", variant === "screen" ? "gap-0.5" : "gap-0.5")}>
           {rest.map((entry) => (
             <BotRow
               key={keyOf(entry)}
@@ -450,53 +470,59 @@ export function BotList({
       </div>
 
       {variant === "screen" ? (
-        <div className="bots-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-safe">
-          <div className="pointer-events-auto flex items-center gap-2.5 px-4 pt-8 pb-4">
-            {searchField}
+        <>
+          <div aria-hidden="true" className="bots-scrim-bottom bots-scrim-bottom-list-compact" />
+          <div className="bots-safe-bottom bots-chrome-layer pointer-events-none absolute inset-x-0 bottom-0 z-20">
+            <div className="pointer-events-auto flex items-center gap-2.5 px-4 pt-4">
+              {searchField}
+            </div>
           </div>
-        </div>
+        </>
       ) : (
-        <div className="bots-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10">
-          <div className="flex items-center gap-2 px-4 pt-8 pb-4">
-            <button
-              type="button"
-              className="bots-glass bots-pill pointer-events-auto flex h-10 items-center gap-2 px-3.5 text-sm font-medium"
-              onClick={() => void navigateToCode()}
-            >
-              <LayoutGridIcon className="size-4 text-bots-muted" />
-              <T>Code</T>
-            </button>
-            <span className="flex-1" />
-            {onOpenBrowser !== undefined ? (
+        <>
+          <div aria-hidden="true" className="bots-scrim-bottom bots-scrim-bottom-list" />
+          <div className="bots-chrome-layer pointer-events-none absolute inset-x-0 bottom-0 z-20">
+            <div className="flex items-center gap-2 px-4 pt-6 pb-4">
+              <button
+                type="button"
+                className="bots-glass bots-pill pointer-events-auto flex h-10 items-center gap-2 px-3.5 text-sm font-medium"
+                onClick={() => void navigateToCode()}
+              >
+                <LayoutGridIcon className="size-4 text-bots-muted" />
+                <T>Code</T>
+              </button>
+              <span className="flex-1" />
+              {onOpenBrowser !== undefined ? (
+                <button
+                  type="button"
+                  className="bots-glass bots-pill pointer-events-auto flex size-10 items-center justify-center"
+                  onClick={onOpenBrowser}
+                  aria-label={gt`Browser`}
+                >
+                  <GlobeIcon className="size-4 text-bots-muted" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="bots-glass bots-pill pointer-events-auto flex size-10 items-center justify-center"
-                onClick={onOpenBrowser}
-                aria-label={gt`Browser`}
+                onClick={() => void navigate({ to: "/settings" })}
+                aria-label={gt`Settings`}
               >
-                <GlobeIcon className="size-4 text-bots-muted" />
+                <SettingsIcon className="size-4 text-bots-muted" />
               </button>
-            ) : null}
-            <button
-              type="button"
-              className="bots-glass bots-pill pointer-events-auto flex size-10 items-center justify-center"
-              onClick={() => void navigate({ to: "/settings" })}
-              aria-label={gt`Settings`}
-            >
-              <SettingsIcon className="size-4 text-bots-muted" />
-            </button>
-            {onToggleCollapsed !== undefined ? (
-              <button
-                type="button"
-                className="bots-glass bots-pill pointer-events-auto flex size-10 items-center justify-center"
-                onClick={onToggleCollapsed}
-                aria-label={gt`Collapse sidebar`}
-              >
-                <PanelLeftCloseIcon className="size-4 text-bots-muted" />
-              </button>
-            ) : null}
+              {onToggleCollapsed !== undefined ? (
+                <button
+                  type="button"
+                  className="bots-glass bots-pill pointer-events-auto flex size-10 items-center justify-center"
+                  onClick={onToggleCollapsed}
+                  aria-label={gt`Collapse sidebar`}
+                >
+                  <PanelLeftCloseIcon className="size-4 text-bots-muted" />
+                </button>
+              ) : null}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

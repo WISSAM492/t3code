@@ -3,12 +3,14 @@ import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
 import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
 
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { Outlet, useLocation, useParams } from "@tanstack/react-router";
-import { useEffect, useState, type CSSProperties } from "react";
+import { Outlet, useMatch, useParams } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "~/lib/utils";
 import { appearanceFontStack } from "../appearanceFonts";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { syncBrowserChromeTheme } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
 import { usePrimaryEnvironmentId } from "../state/environments";
 
@@ -17,6 +19,7 @@ import { BotBrowserSheet } from "./BotBrowserSheet";
 import { BotList } from "./BotList";
 import { botAccent } from "./botModel";
 import { findBotEntry, useBotList } from "./useBots";
+import { useBotsVisualViewport } from "./useBotsVisualViewport";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "t3code:bots-sidebar-collapsed";
 const BOTS_SANS_FONT_STACK =
@@ -42,6 +45,8 @@ export function BotsShell() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const [browserOpen, setBrowserOpen] = useState(false);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  useBotsVisualViewport(shellRef, compact);
   const toggleCollapsed = () => {
     const next = !collapsed;
     setCollapsed(next);
@@ -69,9 +74,9 @@ export function BotsShell() {
       : {}),
   } as CSSProperties;
   const activeKey = active === null ? null : `${active.project.environmentId}:${active.project.id}`;
-  const onIndex = useLocation({
-    select: (location) => location.pathname.replace(/\/$/, "") === "/bots",
-  });
+  // From the rendered match, not the pending location: a screen transition snapshots the old
+  // screen after navigation starts.
+  const onIndex = useMatch({ from: "/bots/", shouldThrow: false }) !== undefined;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs document PWA manifest, apple-touch-icon, iOS standalone meta tags, title, and theme-color while mounted on /bots
   useEffect(() => {
@@ -83,7 +88,7 @@ export function BotsShell() {
 
     const appleMetaEntries: ReadonlyArray<readonly [string, string]> = [
       ["apple-mobile-web-app-capable", "yes"],
-      ["apple-mobile-web-app-status-bar-style", "black-translucent"],
+      ["apple-mobile-web-app-status-bar-style", "default"],
       ["apple-mobile-web-app-title", "Bots"],
     ];
     const managedAppleMetas = appleMetaEntries.map(([name, content]) => {
@@ -113,14 +118,38 @@ export function BotsShell() {
     touchIconLink?.setAttribute("href", "/bots-apple-touch-icon.png");
     document.title = "Bots";
 
+    const previousRootBackground = document.documentElement.style.backgroundColor;
+    const previousBodyBackground = document.body.style.backgroundColor;
+
     const syncThemeColor = () => {
-      const color = document.documentElement.classList.contains("dark") ? "#101011" : "#f6f6f5";
-      for (const meta of themeMetas) meta.setAttribute("content", color);
+      // Matches the shell's canvas so the status bar, overscroll, and keyboard area read as one surface.
+      const isDark = document.documentElement.classList.contains("dark");
+      const color = isDark ? "#141414" : "#f6f6f5";
+      const expectedRgb = isDark ? "rgb(20, 20, 20)" : "rgb(246, 246, 245)";
+      if (
+        document.documentElement.style.backgroundColor !== color &&
+        document.documentElement.style.backgroundColor !== expectedRgb
+      ) {
+        document.documentElement.style.backgroundColor = color;
+      }
+      if (
+        document.body.style.backgroundColor !== color &&
+        document.body.style.backgroundColor !== expectedRgb
+      ) {
+        document.body.style.backgroundColor = color;
+      }
+      for (const meta of themeMetas) {
+        if (meta.getAttribute("content") !== color) meta.setAttribute("content", color);
+      }
     };
     syncThemeColor();
 
     const observer = new MutationObserver(syncThemeColor);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme-id"],
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ["style"] });
 
     return () => {
       observer.disconnect();
@@ -137,13 +166,26 @@ export function BotsShell() {
         const prev = previousThemeColors[index];
         if (prev !== null && prev !== undefined) meta.setAttribute("content", prev);
       });
+      document.documentElement.style.backgroundColor = previousRootBackground;
+      document.body.style.backgroundColor = previousBodyBackground;
       document.title = previousTitle;
+      window.requestAnimationFrame(() => syncBrowserChromeTheme());
     };
   }, []);
 
   return (
     <BotBrowserProvider value={{ browserOpen, openBrowser: () => setBrowserOpen(true) }}>
-      <div className="bots-shell flex h-dvh min-h-0 w-full min-w-0" style={style}>
+      <div
+        ref={shellRef}
+        className={cn(
+          "bots-shell flex min-h-0 w-full min-w-0",
+          compact ? "bots-viewport-lock" : "h-dvh",
+        )}
+        style={style}
+      >
+        {compact && typeof document !== "undefined"
+          ? createPortal(<div aria-hidden="true" className="bots-ios-edge-fix" />, document.body)
+          : null}
         {!compact ? (
           <aside
             className={cn(

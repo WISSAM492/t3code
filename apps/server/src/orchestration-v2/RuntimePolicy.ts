@@ -8,14 +8,21 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  BOT_MEMORY_MAX_BYTES,
+  formatBotMemory,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -128,9 +135,35 @@ export const layerEnforcingCeiling: Layer.Layer<
   }),
 );
 
+const BOT_MEMORY_READ_LIMIT = BOT_MEMORY_MAX_BYTES + 1_024;
+const textDecoder = new TextDecoder();
+
+const readBotMemory = (
+  fileSystem: FileSystem.FileSystem,
+  path: Path.Path,
+  cwd: string,
+): Effect.Effect<string | undefined> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const memoryPath = path.join(cwd, "MEMORY.md");
+      // Stat before open so a FIFO/named pipe named MEMORY.md cannot block turn startup.
+      const info = yield* fileSystem.stat(memoryPath);
+      const totalBytes = Number(info.size);
+      if (info.type !== "File" || totalBytes <= 0) return undefined;
+      const file = yield* fileSystem.open(memoryPath, { flag: "r" });
+      const buffer = new Uint8Array(Math.min(totalBytes, BOT_MEMORY_READ_LIMIT));
+      const bytesRead = Number(yield* file.read(buffer));
+      return formatBotMemory(textDecoder.decode(buffer.subarray(0, bytesRead)), {
+        truncated: totalBytes > bytesRead,
+      });
+    }),
+  ).pipe(Effect.orElseSucceed(() => undefined));
+
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
+  | FileSystem.FileSystem
+  | Path.Path
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
   | ServerSettings.ServerSettingsService
@@ -138,9 +171,12 @@ export const layerFromProjectStore: Layer.Layer<
 > = Layer.effect(
   RuntimePolicyV2,
   Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const healedBotDirs = new Set<string>();
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
@@ -170,7 +206,16 @@ export const layerFromProjectStore: Layer.Layer<
         if (cwd === undefined) return yield* resolveError("Project not found.");
         const isBot = project?.bot != null;
         const isMainBot = project?.bot?.isMain === true;
+        const botName = isBot ? project?.title : undefined;
         const systemPromptOverride = project?.bot?.systemPrompt;
+        if (isBot && !healedBotDirs.has(cwd)) {
+          healedBotDirs.add(cwd);
+          yield* ManagedProjectFolders.ensureBotSkillsSymlink(cwd).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+        }
+        const botMemory = isBot ? yield* readBotMemory(fileSystem, path, cwd) : undefined;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -193,6 +238,8 @@ export const layerFromProjectStore: Layer.Layer<
           ...(systemPromptOverride === undefined ? {} : { systemPromptOverride }),
           ...(isBot ? { isBot: true } : {}),
           ...(isMainBot ? { isMainBot: true } : {}),
+          ...(botName === undefined ? {} : { botName }),
+          ...(botMemory === undefined ? {} : { botMemory }),
         });
       }),
     });

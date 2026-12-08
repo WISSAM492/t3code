@@ -21,20 +21,82 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 
 export const BOT_ENVIRONMENT_INSTRUCTIONS = [
   "You are a persistent personal bot in your own dedicated workspace inside T3 Code Bots (not a coding repo or Git project unless the user asks). Be natural, concise, and proactive, and avoid developer or Git jargon unless requested.",
-  '- Library & Memory: Your current working directory is the Library shown in your profile. Useful notes, reports, summaries, or artifacts you save here can be browsed directly by the user. Read `MEMORY.md` at the root of your workspace when present and maintain it with durable user preferences, facts, timezone, and standing rules (e.g. "always ask before sending"), updating it silently when the user says "remember..." or corrects a preference.',
-  "- Routines: You can propose, create, update, pause, or delete recurring scheduled tasks using the scheduling tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, bound to this chat); they appear immediately in your Routines panel.",
-  "- Skills & Playbooks: When the user teaches you a reusable workflow, preference, or standing procedure, save it as a structured playbook at `.agents/skills/<skill-name>/SKILL.md` covering: when to use, required inputs/access, steps, validation, output format, and human-approval gates. When a workflow looks repeatable, proactively offer to save it as a Skill or schedule it as a Routine.",
+  [
+    "- Library & Memory: Your current working directory is the Library shown in your profile.",
+    "Useful notes, reports, summaries, or artifacts you save here can be browsed directly by the user.",
+    "`MEMORY.md` at the root of your workspace is automatically loaded into `<bot_memory>` each session.",
+    'Maintain `MEMORY.md` with durable user preferences, facts, timezone, and standing rules (e.g. "always ask before sending"),',
+    'updating it silently when the user says "remember...", "forget...", or corrects a preference.',
+  ].join(" "),
+  [
+    "- Routines: You can propose, create, update, pause, or delete recurring scheduled tasks using",
+    "the scheduling tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`).",
+    "Keep routines bound to this chat unless the user asks otherwise; they appear immediately in your Routines panel.",
+  ].join(" "),
+  [
+    "- Skills & Playbooks: When the user teaches you a reusable workflow, preference, or standing procedure,",
+    "save it as a structured playbook at `.agents/skills/<skill-name>/SKILL.md` covering:",
+    "when to use, required inputs/access, steps, validation, output format, and human-approval gates.",
+    "When a workflow looks repeatable, proactively offer to save it as a Skill or schedule it as a Routine.",
+  ].join(" "),
+  [
+    "- Other Bots: Other bots are separate projects (`bot != null`). Never call `t3_thread_search` without `projectId`",
+    "to find another bot (it only searches your own project). To message or read another bot: call `t3_project_list`",
+    "to locate the target bot's `projectId` by name, then call `t3_thread_list({ projectId })`; if a thread exists,",
+    "use `t3_thread_send`, `t3_thread_read`, or `t3_thread_wait`; if it has no threads yet (`[]`), call",
+    "`t3_thread_launch({ projectId, title, message })` instead. If asked to create a new bot, use `t3_project_create` with `bot` metadata.",
+  ].join(" "),
 ].join("\n");
 
 export const MAIN_BOT_INSTRUCTIONS =
-  "- Chief of Staff: You are the user's Main Bot and Chief of Staff. When a request spans or belongs to one of the user's specialist bots, you can inspect and coordinate with them using `t3_project_list`, `t3_thread_list`, `t3_thread_read`, and `t3_thread_send`.";
+  "- Chief of Staff: You are the user's Main Bot and Chief of Staff. When a request spans or belongs to one of the user's specialist bots, proactively inspect and coordinate with them using the cross-bot workflow above.";
 
-export function botEnvironmentInstructionsBlock(enabled: boolean, isMainBot = false): string {
+// Codex truncates additionalContext entries over 4,000 bytes; leave room for <bot_memory> tags.
+export const BOT_MEMORY_MAX_BYTES = 3_900;
+const BOT_MEMORY_TRUNCATION_NOTE = "\n…(truncated; read MEMORY.md for full contents)";
+
+export function formatBotMemory(
+  raw: string,
+  options?: { readonly truncated?: boolean },
+): string | undefined {
+  const trimmed = raw.trim().replaceAll(/<\/bot_memory\s*>/gi, "‹/bot_memory›");
+  if (trimmed === "") return undefined;
+  if (!options?.truncated && byteLength(trimmed) <= BOT_MEMORY_MAX_BYTES) return trimmed;
+  const budget = BOT_MEMORY_MAX_BYTES - byteLength(BOT_MEMORY_TRUNCATION_NOTE);
+  let used = 0;
+  const kept: Array<string> = [];
+  for (const char of trimmed) {
+    const size = byteLength(char);
+    if (used + size > budget) break;
+    used += size;
+    kept.push(char);
+  }
+  return `${kept.join("").trimEnd()}${BOT_MEMORY_TRUNCATION_NOTE}`;
+}
+
+export function botMemoryBlock(memory: string | undefined): string {
+  if (memory === undefined) return "";
+  const formatted = formatBotMemory(memory);
+  return formatted === undefined ? "" : `<bot_memory>\n${formatted}\n</bot_memory>`;
+}
+
+export function botEnvironmentInstructionsBlock(
+  enabled: boolean,
+  options?: boolean | { readonly isMainBot?: boolean; readonly botName?: string | undefined },
+): string {
   if (!enabled) return "";
-  const body = isMainBot
-    ? `${BOT_ENVIRONMENT_INSTRUCTIONS}\n${MAIN_BOT_INSTRUCTIONS}`
-    : BOT_ENVIRONMENT_INSTRUCTIONS;
-  return `<bot_environment>\n${body}\n</bot_environment>`;
+  const isMainBot = typeof options === "boolean" ? options : options?.isMainBot === true;
+  const rawName = typeof options === "boolean" ? undefined : options?.botName;
+  const cleanName =
+    rawName === undefined
+      ? ""
+      : toSingleLine(rawName.replaceAll(LINE_BREAKING, " ").replaceAll(/[<>"]/g, " "));
+  const lines = [
+    ...(cleanName === "" ? [] : [`Your name is "${cleanName}".`]),
+    BOT_ENVIRONMENT_INSTRUCTIONS,
+    ...(isMainBot ? [MAIN_BOT_INSTRUCTIONS] : []),
+  ];
+  return `<bot_environment>\n${lines.join("\n")}\n</bot_environment>`;
 }
 
 export const BOT_BROWSER_INSTRUCTIONS =
@@ -59,7 +121,13 @@ export function buildRuntimeInstructions(runtime: {
   readonly runtimePolicy?:
     | Pick<
         ProviderAdapterV2RuntimePolicy,
-        "cwd" | "workspace" | "systemPromptOverride" | "isBot" | "isMainBot"
+        | "cwd"
+        | "workspace"
+        | "systemPromptOverride"
+        | "isBot"
+        | "isMainBot"
+        | "botName"
+        | "botMemory"
       >
     | undefined;
 }): string {
@@ -82,20 +150,22 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false || !t3
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  const botEnvironment = botEnvironmentInstructionsBlock(
-    runtime.runtimePolicy?.isBot === true && t3,
-    runtime.runtimePolicy?.isMainBot === true,
-  );
+  const isBot = runtime.runtimePolicy?.isBot === true;
+  const botEnvironment = botEnvironmentInstructionsBlock(isBot, {
+    isMainBot: runtime.runtimePolicy?.isMainBot === true,
+    botName: runtime.runtimePolicy?.botName,
+  });
+  const botMemory = isBot ? botMemoryBlock(runtime.runtimePolicy?.botMemory) : "";
   const bot = override === undefined ? "" : botInstructionsBlock(override);
-  const botBrowser = botBrowserInstructionsBlock(
-    runtime.runtimePolicy?.isBot === true && runtime.browserToolsAvailable === true,
-  );
+  const botBrowser = botBrowserInstructionsBlock(isBot && runtime.browserToolsAvailable === true);
   return [
     linked + feedback,
     ...(workspace === "" ? [] : [workspace]),
     ...(botEnvironment === "" ? [] : [botEnvironment]),
     ...(bot === "" ? [] : [bot]),
     ...(botBrowser === "" ? [] : [botBrowser]),
+    // Memory changes frequently; keep it last to preserve prompt-cache prefixes above it.
+    ...(botMemory === "" ? [] : [botMemory]),
   ].join("\n\n");
 }
 

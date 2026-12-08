@@ -471,10 +471,14 @@ function providerThreadLoadKey(input: {
       ? undefined
       : (input.runtime.normalizeThreadLoadModelSelection?.(input.modelSelection) ??
         input.modelSelection);
+  const runtimePolicy =
+    input.runtimePolicy === undefined
+      ? null
+      : (({ botMemory: _botMemory, ...rest }) => rest)(input.runtimePolicy);
   return JSON.stringify({
     providerThread: providerThreadRuntimeKey(input.providerThread),
     modelSelection: modelSelection ?? null,
-    runtimePolicy: input.runtimePolicy ?? null,
+    runtimePolicy,
   });
 }
 

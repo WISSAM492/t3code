@@ -1076,3 +1076,60 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
     });
   }),
 );
+
+it.effect("t3_project_create forwards bot metadata to create a bot workspace", () =>
+  Effect.gen(function* () {
+    const bot = {
+      avatar: { shape: "star", color: "blue" },
+      systemPrompt: { mode: "append" as const, text: "Help with travel." },
+    };
+    const createdCalls: Array<{ readonly name: string; readonly bot?: unknown }> = [];
+    const botProjectId = ProjectId.make("project:travel-bot");
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mergeAll(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+          createNamedProject: (input) =>
+            Effect.sync(() => {
+              createdCalls.push({ name: input.name, bot: input.bot });
+              return { projectId: botProjectId, workspaceRoot: "/bots/travel-bot" };
+            }),
+        }),
+        Layer.mock(Project.ProjectService)({
+          getById: (id) =>
+            Effect.succeed(
+              id === botProjectId
+                ? Option.some({
+                    ...deletedProject(id),
+                    title: "Travel Bot",
+                    workspaceRoot: "/bots/travel-bot",
+                    bot,
+                    deletedAt: null,
+                  } as unknown as ProjectRecord)
+                : Option.none(),
+            ),
+        }),
+      ),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+
+    const created = yield* toolkit
+      .handle("t3_project_create", { title: "Travel Bot", bot })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(createdCalls).toEqual([{ name: "Travel Bot", bot }]);
+    expect(created.at(-1)?.result).toMatchObject({
+      id: botProjectId,
+      title: "Travel Bot",
+      workspaceRoot: "/bots/travel-bot",
+      bot,
+    });
+  }),
+);

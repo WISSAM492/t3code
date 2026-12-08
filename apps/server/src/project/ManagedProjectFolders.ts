@@ -110,6 +110,41 @@ export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCrea
 
 export type NamedProjectError = NamedProjectFolderError | NamedProjectCreateError;
 
+/**
+ * Mirrors `.agents/skills` into `.claude/skills` so Claude Code discovers bot playbooks too.
+ * Idempotent and best-effort: never overwrites an existing `.claude/skills` entry or fails
+ * when the workspace directory is missing or read-only.
+ */
+export const ensureBotSkillsSymlink = Effect.fn("ManagedProjectFolders.ensureBotSkillsSymlink")(
+  function* (cwd: string) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* Effect.gen(function* () {
+      const rootStat = yield* fileSystem.stat(cwd);
+      if (rootStat.type !== "Directory") return;
+      const agentsSkillsDir = path.join(cwd, ".agents", "skills");
+      const claudeDir = path.join(cwd, ".claude");
+      const claudeSkillsLink = path.join(claudeDir, "skills");
+      yield* fileSystem.makeDirectory(agentsSkillsDir, { recursive: true });
+      yield* fileSystem.makeDirectory(claudeDir, { recursive: true });
+      const existing = yield* fileSystem.lstat(claudeSkillsLink).pipe(
+        Effect.as(true),
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed(false),
+        ),
+      );
+      if (existing) return;
+      yield* fileSystem.symlink(path.join("..", ".agents", "skills"), claudeSkillsLink).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "AlreadyExists",
+          () => Effect.void,
+        ),
+      );
+    }).pipe(Effect.ignore);
+  },
+);
+
 export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
   {
@@ -485,7 +520,15 @@ const make = Effect.gen(function* () {
         : // The Skills screen lists this folder; it exists from the start so agents find it.
           fileSystem
             .makeDirectory(path.join(workspaceRoot, ".agents", "skills"), { recursive: true })
-            .pipe(Effect.as(undefined))
+            .pipe(
+              Effect.andThen(
+                ensureBotSkillsSymlink(workspaceRoot).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  Effect.provideService(Path.Path, path),
+                ),
+              ),
+              Effect.as(undefined),
+            )
       ).pipe(
         Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
       ),

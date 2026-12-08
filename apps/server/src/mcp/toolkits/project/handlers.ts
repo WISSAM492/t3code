@@ -700,6 +700,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             .createNamedProject({
               name: input.title,
               ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+              ...(input.bot === undefined ? {} : { bot: input.bot }),
             })
             .pipe(
               Effect.mapError(
@@ -730,9 +731,19 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               "Creating a project does not set its default model; set defaultModelSelection afterwards with t3_project_update.",
           });
         const commandId = yield* newCommandId();
+        const { bot, ...projectInput } = input;
         const created = yield* projects
-          .create({ ...input, workspaceRoot, commandId, projectId: ProjectId.make(commandId) })
+          .create({
+            ...projectInput,
+            workspaceRoot,
+            commandId,
+            projectId: ProjectId.make(commandId),
+            ...(bot === undefined ? {} : { bot }),
+          })
           .pipe(Effect.mapError(projectFailure));
+        if (bot !== undefined) {
+          yield* ManagedProjectFolders.ensureBotSkillsSymlink(created.workspaceRoot);
+        }
         return (yield* withSavedProjectSettingsAfterCreate)(created);
       }),
     // Linked work may bring the repository it works in; an existing

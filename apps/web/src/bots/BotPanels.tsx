@@ -1,9 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type EditorId,
+  type ResolvedKeybindingsConfig,
+  type ScheduledTask,
+  type ScheduledTaskUpsertInput,
+} from "@t3tools/contracts";
+import {
+  binaryPreviewKind,
+  isWorkspaceAudioPreviewPath,
+  isWorkspaceFontPreviewPath,
+  isWorkspaceImagePreviewPath,
+  isWorkspaceVideoPreviewPath,
+  officePreviewKind,
+} from "@t3tools/shared/filePreview";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  AlertTriangleIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FileTextIcon,
@@ -13,9 +29,10 @@ import {
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
-import { cn } from "~/lib/utils";
+import { DraftId } from "~/composerDraftStore";
+import { cn, newThreadId } from "~/lib/utils";
 
 import ChatMarkdown from "../components/ChatMarkdown";
 import { Spinner } from "../components/ui/spinner";
@@ -24,13 +41,31 @@ import { useClientSettings } from "../hooks/useSettings";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { scheduleLabel } from "../components/settings/scheduledTasksSettings.logic";
 
 import { useBotBrowser } from "./BotBrowserContext";
 import { BotSwitch } from "./BotSwitch";
 import { isThreadRunning, type BotListEntry } from "./botModel";
 import { resolveBotDefaults } from "./botDefaults";
+
+const FilePreviewPanel = lazy(() => import("../components/files/FilePreviewPanel"));
+const EMPTY_KEYBINDINGS: ResolvedKeybindingsConfig = [];
+const EMPTY_EDITORS: ReadonlyArray<EditorId> = [];
+
+function isNonTextLibraryFile(relativePath: string): boolean {
+  return (
+    /\.pdf$/i.test(relativePath) ||
+    isWorkspaceImagePreviewPath(relativePath) ||
+    isWorkspaceVideoPreviewPath(relativePath) ||
+    isWorkspaceAudioPreviewPath(relativePath) ||
+    isWorkspaceFontPreviewPath(relativePath) ||
+    officePreviewKind({ name: relativePath }) !== null ||
+    binaryPreviewKind({ name: relativePath }) !== null
+  );
+}
 
 export function PanelHeader({
   title,
@@ -72,6 +107,9 @@ export function BotLibraryPanel({
   const { environmentId, workspaceRoot } = entry.project;
   const [directory, setDirectory] = useState("");
   const [openFile, setOpenFile] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [fileMutationVersion, setFileMutationVersion] = useState(0);
   const [adding, setAdding] = useState(false);
   const [noteName, setNoteName] = useState("");
   const [noteText, setNoteText] = useState("");
@@ -82,13 +120,14 @@ export function BotLibraryPanel({
     }),
     resolve,
   );
+  const canEditOpenFile = openFile !== null && !isNonTextLibraryFile(openFile);
   const file = useEnvironmentQuery(
-    openFile === null
-      ? null
-      : projectEnvironment.readFile({
+    canEditOpenFile
+      ? projectEnvironment.readFile({
           environmentId,
           input: { cwd: workspaceRoot, relativePath: openFile },
-        }),
+        })
+      : null,
     resolve,
   );
   const writeFile = useAtomCommand(projectEnvironment.writeFile, "bot library note");
@@ -118,28 +157,124 @@ export function BotLibraryPanel({
     listing.refresh();
   };
 
+  const saveEdit = async () => {
+    if (openFile === null || editingDraft === null || savingEdit) return;
+    setSavingEdit(true);
+    const result = await writeFile({
+      environmentId,
+      input: { cwd: workspaceRoot, relativePath: openFile, contents: editingDraft },
+    });
+    setSavingEdit(false);
+    if (result._tag === "Failure") {
+      reportFailure(gt`Could not save the file`, squashAtomCommandFailure(result));
+      return;
+    }
+    setEditingDraft(null);
+    setFileMutationVersion((version) => version + 1);
+    file.refresh();
+  };
+
   if (openFile !== null) {
+    const previewThreadRef = scopeThreadRef(
+      environmentId,
+      entry.thread?.id ?? ThreadId.make(`bot-library:${entry.project.id}`),
+    );
+    const previewDraftTarget =
+      entry.thread !== null ? previewThreadRef : DraftId.make(`bot-library:${entry.project.id}`);
     return (
       <div className="flex flex-col">
         <PanelHeader
           title={openFile.split("/").at(-1) ?? openFile}
-          onBack={() => setOpenFile(null)}
+          onBack={() => {
+            setEditingDraft(null);
+            setOpenFile(null);
+          }}
         />
-        <div className="bots-group p-4" dir="auto">
-          {file.data === null ? (
-            <p className="text-sm text-bots-muted">{file.error ?? gt`Loading…`}</p>
-          ) : /\.(md|markdown)$/i.test(openFile) ? (
-            <ChatMarkdown
-              text={file.data.contents}
-              cwd={workspaceRoot}
-              environmentId={environmentId}
+        {editingDraft !== null ? (
+          <div className="bots-group flex flex-col gap-2.5 p-3">
+            <textarea
+              value={editingDraft}
+              onChange={(event) => setEditingDraft(event.target.value)}
+              rows={14}
+              dir="auto"
+              aria-label={gt`File contents`}
+              className="bots-field resize-y font-mono text-sm leading-relaxed"
             />
-          ) : (
-            <pre className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere">
-              {file.data.contents}
-            </pre>
-          )}
-        </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="bots-pill h-9 px-4 text-sm"
+                disabled={savingEdit}
+                onClick={() => setEditingDraft(null)}
+              >
+                <T>Cancel</T>
+              </button>
+              <button
+                type="button"
+                className="bg-bot-fill text-bot-on-fill disabled:opacity-35 h-9 rounded-full px-4 text-sm font-semibold"
+                disabled={savingEdit}
+                onClick={() => void saveEdit()}
+              >
+                <T>Save</T>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="bots-group h-[min(68vh,560px)] overflow-hidden [&_aside]:hidden">
+              <Suspense
+                fallback={
+                  <div className="flex h-full items-center justify-center p-6">
+                    <Spinner className="size-4" />
+                  </div>
+                }
+              >
+                <FilePreviewPanel
+                  environmentId={environmentId}
+                  cwd={workspaceRoot}
+                  projectName={entry.project.title}
+                  projectId={entry.project.id}
+                  relativePath={openFile}
+                  threadRef={previewThreadRef}
+                  composerDraftTarget={previewDraftTarget}
+                  keybindings={EMPTY_KEYBINDINGS}
+                  availableEditors={EMPTY_EDITORS}
+                  openInShortcutEnabled={false}
+                  revealLine={null}
+                  revealRequestId={0}
+                  onOpenFile={(nextPath) => {
+                    setEditingDraft(null);
+                    setOpenFile(nextPath);
+                  }}
+                  onNavigateFolder={(nextPath) => {
+                    setEditingDraft(null);
+                    setOpenFile(null);
+                    setDirectory(nextPath);
+                  }}
+                  folderTrail={undefined}
+                  onPendingChange={() => {}}
+                  selectedFilePending={false}
+                  workspaceMutationId={
+                    fileMutationVersion === 0 ? null : String(fileMutationVersion)
+                  }
+                />
+              </Suspense>
+            </div>
+            {canEditOpenFile &&
+            file.data !== null &&
+            !file.data.truncated &&
+            !file.data.readOnly ? (
+              <button
+                type="button"
+                disabled={file.isPending}
+                className="bots-pill mt-4 flex h-10 items-center justify-center text-sm font-medium disabled:opacity-40"
+                onClick={() => setEditingDraft(file.data?.contents ?? "")}
+              >
+                <T>Edit file</T>
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
     );
   }
@@ -342,7 +477,12 @@ export function BotRoutinesPanel({
     label: "bot routine create",
     reportFailure: false,
   });
+  const createThread = useOrchestrationCommand(threadEnvironment.create, {
+    label: "bot routine thread",
+    reportFailure: false,
+  });
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -353,10 +493,14 @@ export function BotRoutinesPanel({
     (task) => task.projectId === entry.project.id,
   );
   const model = entry.thread?.modelSelection ?? defaults.modelSelection;
+  const effectiveRuntimeMode = entry.thread?.runtimeMode ?? defaults.runtimeMode;
+  const needsApprovalWarning =
+    effectiveRuntimeMode !== "full-access" && effectiveRuntimeMode !== "auto";
   const scheduleValid =
     cadence === "hourly" ||
     (ROUTINE_TIME_PATTERN.test(time) && (cadence === "daily" || weekdays.length > 0));
-  const canCreate = title.trim() !== "" && prompt.trim() !== "" && scheduleValid && model !== null;
+  const canCreate =
+    !creating && title.trim() !== "" && prompt.trim() !== "" && scheduleValid && model !== null;
 
   const weekdayOptions: ReadonlyArray<readonly [number, string]> = [
     [0, gt`Sun`],
@@ -387,6 +531,30 @@ export function BotRoutinesPanel({
 
   const create = async () => {
     if (!canCreate || model === null) return;
+    setCreating(true);
+    let targetThreadId = entry.thread?.id ?? null;
+    if (targetThreadId === null) {
+      const nextThreadId = newThreadId();
+      const createdThread = await createThread({
+        environmentId,
+        input: {
+          threadId: nextThreadId,
+          projectId: entry.project.id,
+          title: entry.project.title,
+          modelSelection: model,
+          runtimeMode: effectiveRuntimeMode,
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        },
+      });
+      if (createdThread._tag === "Failure") {
+        setCreating(false);
+        reportFailure(gt`Could not create the routine`, squashAtomCommandFailure(createdThread));
+        return;
+      }
+      targetThreadId = nextThreadId;
+    }
     const schedule: ScheduledTaskUpsertInput["schedule"] =
       cadence === "hourly"
         ? { type: "interval", everyMs: HOUR_MS }
@@ -403,16 +571,16 @@ export function BotRoutinesPanel({
       enabled: true,
       schedule,
       projectId: entry.project.id,
-      // Runs continue the bot's current chat so their replies read like any other message.
-      ...(entry.thread === null
-        ? { threadMode: "new_thread" as const }
-        : { threadId: entry.thread.id, threadMode: "continue" as const }),
+      // Runs stay bound to the bot's canonical chat so replies never spawn disposable threads.
+      threadId: targetThreadId,
+      threadMode: "continue",
       workspaceStrategy: { type: "root" },
       modelSelection: model,
-      runtimeMode: entry.thread?.runtimeMode ?? defaults.runtimeMode,
+      runtimeMode: effectiveRuntimeMode,
       interactionMode: "default",
     };
     const result = await upsertTask({ environmentId, input });
+    setCreating(false);
     if (result._tag === "Failure") {
       reportFailure(gt`Could not create the routine`, squashAtomCommandFailure(result));
       return;
@@ -430,6 +598,17 @@ export function BotRoutinesPanel({
   return (
     <div className="flex flex-col">
       <PanelHeader title={gt`Routines`} onBack={onBack} />
+      {needsApprovalWarning ? (
+        <div className="bots-group mb-3 flex items-start gap-2.5 px-3.5 py-3 text-xs leading-relaxed text-bots-muted">
+          <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p>
+            <T>
+              Background routines may pause waiting for approval in this permission mode. Switch
+              this thread or environment to Auto or Full access mode for unattended runs.
+            </T>
+          </p>
+        </div>
+      ) : null}
       <div className="bots-group">
         {tasks.map((task) => {
           const isRunning = runningTaskId === task.id;

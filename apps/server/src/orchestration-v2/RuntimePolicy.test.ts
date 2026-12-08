@@ -13,9 +13,12 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { BOT_MEMORY_MAX_BYTES } from "@t3tools/provider-core/server/runtimeInstructions";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -103,6 +106,7 @@ const layerWithPolicy = (
   bot: ProjectBot | null = null,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
+    Layer.provide(NodeServices.layer),
     Layer.provide(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
@@ -203,6 +207,8 @@ it.layer(layerTest)("RuntimePolicyV2 for a coding project", (it) => {
       assert.equal(resolved.systemPromptOverride, undefined);
       assert.equal(resolved.isBot, undefined);
       assert.equal(resolved.isMainBot, undefined);
+      assert.equal(resolved.botName, undefined);
+      assert.equal(resolved.botMemory, undefined);
     }),
   );
 });
@@ -213,20 +219,44 @@ it.layer(
     systemPrompt: botPrompt,
   }),
 )("RuntimePolicyV2 for a bot", (it) => {
-  it.effect("carries the bot's prompt from the project, in its worktrees too", () =>
+  it.effect("carries the bot's prompt, name, and auto-loaded MEMORY.md (capped at 4KB)", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
       const now = yield* DateTime.now;
-      for (const worktreePath of [null, "/worktrees/bot"]) {
-        const resolved = yield* policy.resolve({
-          thread: makeThread({ now, worktreePath }),
-          modelSelection,
-        });
-        assert.deepStrictEqual(resolved.systemPromptOverride, botPrompt);
-        assert.equal(resolved.isBot, true);
-        assert.equal(resolved.isMainBot, undefined);
-      }
-    }),
+      const botDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-bot-policy-" });
+
+      const missingMemory = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: botDir }),
+        modelSelection,
+      });
+      assert.deepStrictEqual(missingMemory.systemPromptOverride, botPrompt);
+      assert.equal(missingMemory.isBot, true);
+      assert.equal(missingMemory.isMainBot, undefined);
+      assert.equal(missingMemory.botName, "Project");
+      assert.equal(missingMemory.botMemory, undefined);
+      assert.isTrue(yield* fileSystem.exists(path.join(botDir, ".claude", "skills")));
+
+      yield* fileSystem.writeFileString(
+        path.join(botDir, "MEMORY.md"),
+        "  Timezone: UTC+3\nAlways ask before sending.\n",
+      );
+      const withMemory = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: botDir }),
+        modelSelection,
+      });
+      assert.equal(withMemory.botMemory, "Timezone: UTC+3\nAlways ask before sending.");
+
+      yield* fileSystem.writeFileString(path.join(botDir, "MEMORY.md"), "a".repeat(6_000));
+      const capped = yield* policy.resolve({
+        thread: makeThread({ now, worktreePath: botDir }),
+        modelSelection,
+      });
+      assert.isDefined(capped.botMemory);
+      assert.isAtMost(new TextEncoder().encode(capped.botMemory).length, BOT_MEMORY_MAX_BYTES);
+      assert.include(capped.botMemory, "truncated; read MEMORY.md for full contents");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
 

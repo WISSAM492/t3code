@@ -2704,6 +2704,8 @@ export function makeClaudeQueryOptions(input: {
   readonly systemPromptOverride?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["systemPromptOverride"];
   readonly isBot?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["isBot"];
   readonly isMainBot?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["isMainBot"];
+  readonly botName?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["botName"];
+  readonly botMemory?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["botMemory"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -2834,6 +2836,8 @@ export function makeClaudeQueryOptions(input: {
         ...(override === undefined ? {} : { systemPromptOverride: override }),
         ...(input.isBot === true ? { isBot: true } : {}),
         ...(input.isMainBot === true ? { isMainBot: true } : {}),
+        ...(input.botName === undefined ? {} : { botName: input.botName }),
+        ...(input.botMemory === undefined ? {} : { botMemory: input.botMemory }),
       },
     }) +
       (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined || !t3Instructions
@@ -4362,9 +4366,13 @@ export function claudeEffectiveQueryPolicyKey(
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
   promptPolicy?: Pick<
     ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-    "systemPromptOverride" | "isBot" | "isMainBot"
+    "systemPromptOverride" | "isBot" | "isMainBot" | "botName" | "botMemory"
   >,
 ): string {
+  const botMemoryHash =
+    promptPolicy?.botMemory === undefined
+      ? undefined
+      : NodeCrypto.createHash("sha256").update(promptPolicy.botMemory).digest("base64url");
   return JSON.stringify({
     workspace,
     ...(promptPolicy?.systemPromptOverride === undefined
@@ -4372,6 +4380,8 @@ export function claudeEffectiveQueryPolicyKey(
       : { systemPromptOverride: promptPolicy.systemPromptOverride }),
     ...(promptPolicy?.isBot === true ? { isBot: true } : {}),
     ...(promptPolicy?.isMainBot === true ? { isMainBot: true } : {}),
+    ...(promptPolicy?.botName === undefined ? {} : { botName: promptPolicy.botName }),
+    ...(botMemoryHash === undefined ? {} : { botMemoryHash }),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -14792,6 +14802,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { systemPromptOverride: turnInput.runtimePolicy.systemPromptOverride }),
             ...(turnInput.runtimePolicy.isBot === true ? { isBot: true } : {}),
             ...(turnInput.runtimePolicy.isMainBot === true ? { isMainBot: true } : {}),
+            ...(turnInput.runtimePolicy.botName === undefined
+              ? {}
+              : { botName: turnInput.runtimePolicy.botName }),
+            ...(turnInput.runtimePolicy.botMemory === undefined
+              ? {}
+              : { botMemory: turnInput.runtimePolicy.botMemory }),
           };
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -15042,6 +15058,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { systemPromptOverride: turnInput.runtimePolicy.systemPromptOverride }),
             ...(turnInput.runtimePolicy.isBot === true ? { isBot: true } : {}),
             ...(turnInput.runtimePolicy.isMainBot === true ? { isMainBot: true } : {}),
+            ...(turnInput.runtimePolicy.botName === undefined
+              ? {}
+              : { botName: turnInput.runtimePolicy.botName }),
+            ...(turnInput.runtimePolicy.botMemory === undefined
+              ? {}
+              : { botMemory: turnInput.runtimePolicy.botMemory }),
             attachmentsDir,
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.

@@ -189,6 +189,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import {
   botBrowserInstructionsBlock,
   botEnvironmentInstructionsBlock,
+  botMemoryBlock,
   buildWorkspaceInstructions,
 } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -1037,10 +1038,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
-    const botEnvironmentInstructions = botEnvironmentInstructionsBlock(
-      input.runtimePolicy.isBot === true && includesT3Instructions(override),
-      input.runtimePolicy.isMainBot === true,
-    );
+    const isBot = input.runtimePolicy.isBot === true;
+    const botEnvironmentInstructions = botEnvironmentInstructionsBlock(isBot, {
+      isMainBot: input.runtimePolicy.isMainBot === true,
+      botName: input.runtimePolicy.botName,
+    });
     const botEnvironmentContext =
       botEnvironmentInstructions === ""
         ? undefined
@@ -1050,11 +1052,20 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               value: botEnvironmentInstructions,
             },
           };
+    const botMemoryInstructions = isBot ? botMemoryBlock(input.runtimePolicy.botMemory) : "";
+    const botMemoryContext =
+      botMemoryInstructions === ""
+        ? undefined
+        : {
+            t3_code_bot_memory: {
+              // Workspace notes may include user- or web-sourced text, not developer instructions.
+              kind: "untrusted" as const,
+              value: botMemoryInstructions,
+            },
+          };
     const botContext = override === undefined ? {} : buildCodexBotContext(override);
     const botBrowserInstructions = botBrowserInstructionsBlock(
-      input.runtimePolicy.isBot === true &&
-        input.hasT3Mcp === true &&
-        (input.browserToolsAvailable ?? true),
+      isBot && input.hasT3Mcp === true && (input.browserToolsAvailable ?? true),
     );
     const botBrowserContext =
       botBrowserInstructions === ""
@@ -1064,6 +1075,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       t3Context === undefined &&
       workspaceContext === undefined &&
       botEnvironmentContext === undefined &&
+      botMemoryContext === undefined &&
       botBrowserContext === undefined &&
       Object.keys(botContext).length === 0 &&
       Object.keys(appContext).length === 0
@@ -1072,6 +1084,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             ...t3Context,
             ...workspaceContext,
             ...botEnvironmentContext,
+            ...botMemoryContext,
             ...botContext,
             ...botBrowserContext,
             ...appContext,

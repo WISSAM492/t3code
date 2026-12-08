@@ -593,6 +593,14 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         systemPromptOverride: { mode: "append", text: "Be concise." },
       }),
     );
+    assert.notEqual(
+      botKey({ isBot: true, botName: "Uni Bot" }),
+      botKey({ isBot: true, botName: "Investor Bot" }),
+    );
+    assert.notEqual(
+      botKey({ isBot: true, botName: "Uni Bot", botMemory: "Prefers bullet points." }),
+      botKey({ isBot: true, botName: "Uni Bot", botMemory: "Prefers tables." }),
+    );
   });
 
   it("adds the user's servers and skill switches next to t3-code, and reopens when they change", () => {

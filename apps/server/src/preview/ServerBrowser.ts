@@ -2395,7 +2395,7 @@ const make = Effect.gen(function* () {
       return botThread ? BOTS_BROWSER_PROFILE_ID : reportedProfiles?.defaultProfileId;
     }
     const wanted = requested.toLowerCase();
-    if (wanted === BOTS_BROWSER_PROFILE_ID) return BOTS_BROWSER_PROFILE_ID;
+    if (botThread && wanted === BOTS_BROWSER_PROFILE_ID) return BOTS_BROWSER_PROFILE_ID;
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const match =
       findBrowserProfile(profiles, requested) ??

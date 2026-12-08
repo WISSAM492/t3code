@@ -4,6 +4,7 @@ import {
   BOT_BROWSER_INSTRUCTIONS,
   BOT_ENVIRONMENT_INSTRUCTIONS,
   buildRuntimeInstructions,
+  MAIN_BOT_INSTRUCTIONS,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
 
@@ -64,12 +65,25 @@ describe("buildRuntimeInstructions", () => {
       defaultBot,
       `<bot_environment>\n${BOT_ENVIRONMENT_INSTRUCTIONS}\n</bot_environment>`,
     );
+    assert.include(defaultBot, "MEMORY.md");
+    assert.include(defaultBot, "SKILL.md");
+    assert.notInclude(defaultBot, MAIN_BOT_INSTRUCTIONS);
+
+    const mainBot = buildRuntimeInstructions({
+      harness: "Claude Code",
+      runtimePolicy: { ...policy, isBot: true, isMainBot: true },
+    });
+    assert.include(
+      mainBot,
+      `<bot_environment>\n${BOT_ENVIRONMENT_INSTRUCTIONS}\n${MAIN_BOT_INSTRUCTIONS}\n</bot_environment>`,
+    );
 
     const replaceWithT3 = buildRuntimeInstructions({
       harness: "Claude Code",
       runtimePolicy: {
         ...policy,
         isBot: true,
+        isMainBot: true,
         systemPromptOverride: {
           mode: "replace",
           text: "Speak simply.",
@@ -78,6 +92,7 @@ describe("buildRuntimeInstructions", () => {
       },
     });
     assert.include(replaceWithT3, "<bot_environment>");
+    assert.include(replaceWithT3, MAIN_BOT_INSTRUCTIONS);
     assert.include(replaceWithT3, "<bot_instructions>\nSpeak simply.\n</bot_instructions>");
 
     const replaceWithoutT3 = buildRuntimeInstructions({
@@ -85,10 +100,12 @@ describe("buildRuntimeInstructions", () => {
       runtimePolicy: {
         ...policy,
         isBot: true,
+        isMainBot: true,
         systemPromptOverride: { mode: "replace", text: "Speak simply." },
       },
     });
     assert.notInclude(replaceWithoutT3, "<bot_environment>");
+    assert.notInclude(replaceWithoutT3, MAIN_BOT_INSTRUCTIONS);
     assert.include(replaceWithoutT3, "<bot_instructions>\nSpeak simply.\n</bot_instructions>");
 
     const codingThread = buildRuntimeInstructions({
@@ -96,6 +113,7 @@ describe("buildRuntimeInstructions", () => {
       runtimePolicy: policy,
     });
     assert.notInclude(codingThread, "<bot_environment>");
+    assert.notInclude(codingThread, MAIN_BOT_INSTRUCTIONS);
   });
 
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {

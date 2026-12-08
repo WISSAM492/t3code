@@ -82,6 +82,8 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   systemPromptOverride: Schema.optional(SystemPromptOverride),
   /** True when the thread belongs to a bot project; absent for coding threads. */
   isBot: Schema.optional(Schema.Boolean),
+  /** True when the thread belongs to the featured Main Bot; absent for other bots and coding threads. */
+  isMainBot: Schema.optional(Schema.Boolean),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

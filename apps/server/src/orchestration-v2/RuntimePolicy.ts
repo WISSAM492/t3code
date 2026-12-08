@@ -169,6 +169,7 @@ export const layerFromProjectStore: Layer.Layer<
         const cwd = input.thread.worktreePath ?? project?.workspaceRoot;
         if (cwd === undefined) return yield* resolveError("Project not found.");
         const isBot = project?.bot != null;
+        const isMainBot = project?.bot?.isMain === true;
         const systemPromptOverride = project?.bot?.systemPrompt;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
@@ -191,6 +192,7 @@ export const layerFromProjectStore: Layer.Layer<
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
           ...(systemPromptOverride === undefined ? {} : { systemPromptOverride }),
           ...(isBot ? { isBot: true } : {}),
+          ...(isMainBot ? { isMainBot: true } : {}),
         });
       }),
     });

@@ -201,6 +201,8 @@ it.layer(layerTest)("RuntimePolicyV2 for a coding project", (it) => {
         modelSelection,
       });
       assert.equal(resolved.systemPromptOverride, undefined);
+      assert.equal(resolved.isBot, undefined);
+      assert.equal(resolved.isMainBot, undefined);
     }),
   );
 });
@@ -221,7 +223,29 @@ it.layer(
           modelSelection,
         });
         assert.deepStrictEqual(resolved.systemPromptOverride, botPrompt);
+        assert.equal(resolved.isBot, true);
+        assert.equal(resolved.isMainBot, undefined);
       }
+    }),
+  );
+});
+
+it.layer(
+  layerWithPolicy(undefined, layerWorkspaceFoldersTest, {
+    avatar: { shape: "blob", color: "white" },
+    isMain: true,
+    systemPrompt: botPrompt,
+  }),
+)("RuntimePolicyV2 for the main bot", (it) => {
+  it.effect("marks isMainBot when the bot is featured as main", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const resolved = yield* policy.resolve({
+        thread: makeThread({ now: yield* DateTime.now, worktreePath: null }),
+        modelSelection,
+      });
+      assert.equal(resolved.isBot, true);
+      assert.equal(resolved.isMainBot, true);
     }),
   );
 });

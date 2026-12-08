@@ -554,6 +554,45 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.notEqual(keyFor("/repos/api"), initialKey);
     assert.notEqual(keyFor("/repos/api"), keyFor("/repos/api-moved"));
     assert.equal(keyFor("/repos/api"), keyFor("/repos/api"));
+
+    // Bot prompt edits and bot-mode changes also take effect on the next live query.
+    const botKey = (
+      promptPolicy?: Parameters<typeof ClaudeAdapterV2.claudeEffectiveQueryPolicyKey>[3],
+    ) =>
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+        queryPolicy,
+        overrides,
+        undefined,
+        promptPolicy,
+      );
+    const appendPromptKey = botKey({
+      isBot: true,
+      systemPromptOverride: { mode: "append", text: "Be concise." },
+    });
+    assert.notEqual(appendPromptKey, initialKey);
+    assert.notEqual(
+      appendPromptKey,
+      botKey({ isBot: true, systemPromptOverride: { mode: "append", text: "Be thorough." } }),
+    );
+    assert.notEqual(
+      appendPromptKey,
+      botKey({ isBot: true, systemPromptOverride: { mode: "replace", text: "Be concise." } }),
+    );
+    assert.notEqual(
+      botKey({ isBot: true, systemPromptOverride: { mode: "replace", text: "Be concise." } }),
+      botKey({
+        isBot: true,
+        systemPromptOverride: { mode: "replace", text: "Be concise.", includeT3Instructions: true },
+      }),
+    );
+    assert.notEqual(
+      appendPromptKey,
+      botKey({
+        isBot: true,
+        isMainBot: true,
+        systemPromptOverride: { mode: "append", text: "Be concise." },
+      }),
+    );
   });
 
   it("adds the user's servers and skill switches next to t3-code, and reopens when they change", () => {

@@ -73,21 +73,44 @@ export function BotsShell() {
     select: (location) => location.pathname.replace(/\/$/, "") === "/bots",
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs document PWA manifest, apple-touch-icon, title, and theme-color while mounted on /bots
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs document PWA manifest, apple-touch-icon, iOS standalone meta tags, title, and theme-color while mounted on /bots
   useEffect(() => {
     const manifestLink = document.querySelector('link[rel="manifest"]');
     const touchIconLink = document.querySelector('link[rel="apple-touch-icon"]');
-    const webAppTitleMeta = document.querySelector('meta[name="apple-mobile-web-app-title"]');
     const themeMetas = Array.from(document.querySelectorAll('meta[name="theme-color"]'));
-    const previousManifest = manifestLink?.getAttribute("href") ?? null;
-    const previousTouchIcon = touchIconLink?.getAttribute("href") ?? null;
-    const previousWebAppTitle = webAppTitleMeta?.getAttribute("content") ?? null;
     const previousThemeColors = themeMetas.map((meta) => meta.getAttribute("content"));
     const previousTitle = document.title;
 
+    const appleMetaEntries: ReadonlyArray<readonly [string, string]> = [
+      ["apple-mobile-web-app-capable", "yes"],
+      ["apple-mobile-web-app-status-bar-style", "black-translucent"],
+      ["apple-mobile-web-app-title", "Bots"],
+    ];
+    const managedAppleMetas = appleMetaEntries.map(([name, content]) => {
+      const existing = document.querySelector(`meta[name="${name}"]`);
+      const element = existing ?? document.createElement("meta");
+      const removeOnCleanup = !existing || existing.hasAttribute("data-bots-pwa");
+      const previousContent = existing ? existing.getAttribute("content") : null;
+      if (!existing) {
+        element.setAttribute("name", name);
+        element.setAttribute("data-bots-pwa", "");
+        document.head.appendChild(element);
+      }
+      element.setAttribute("content", content);
+      return { element, removeOnCleanup, previousContent };
+    });
+
+    const previousManifest =
+      manifestLink?.getAttribute("href") === "/bots.webmanifest"
+        ? "/manifest.webmanifest"
+        : (manifestLink?.getAttribute("href") ?? null);
+    const previousTouchIcon =
+      touchIconLink?.getAttribute("href") === "/bots-apple-touch-icon.png"
+        ? "/apple-touch-icon.png"
+        : (touchIconLink?.getAttribute("href") ?? null);
+
     manifestLink?.setAttribute("href", "/bots.webmanifest");
     touchIconLink?.setAttribute("href", "/bots-apple-touch-icon.png");
-    webAppTitleMeta?.setAttribute("content", "Bots");
     document.title = "Bots";
 
     const syncThemeColor = () => {
@@ -103,8 +126,13 @@ export function BotsShell() {
       observer.disconnect();
       if (previousManifest !== null) manifestLink?.setAttribute("href", previousManifest);
       if (previousTouchIcon !== null) touchIconLink?.setAttribute("href", previousTouchIcon);
-      if (previousWebAppTitle !== null)
-        webAppTitleMeta?.setAttribute("content", previousWebAppTitle);
+      for (const { element, removeOnCleanup, previousContent } of managedAppleMetas) {
+        if (removeOnCleanup) {
+          element.remove();
+        } else if (previousContent !== null) {
+          element.setAttribute("content", previousContent);
+        }
+      }
       themeMetas.forEach((meta, index) => {
         const prev = previousThemeColors[index];
         if (prev !== null && prev !== undefined) meta.setAttribute("content", prev);

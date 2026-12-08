@@ -16,6 +16,7 @@ import {
   ArrowDownIcon,
   ChevronLeftIcon,
   FileIcon,
+  GlobeIcon,
   ImageIcon,
   MessageSquarePlusIcon,
   SlidersHorizontalIcon,
@@ -25,16 +26,19 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn, newMessageId, newThreadId } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { useThreadPreviewState } from "~/previewStateStore";
 
 import ChatMarkdown from "../components/ChatMarkdown";
 import { ExpandedImageDialog } from "../components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../components/chat/ExpandedImagePreview";
 import { QueuedRunsControl, type EditQueuedRunRequest } from "../components/chat/QueuedRunsControl";
 import { ActivityShimmerOverlay } from "../components/chat/TimelineRowParts";
+import { usePreviewSession } from "../components/preview/usePreviewSession";
 import { toastManager } from "../components/ui/toast";
 import { useClientSettings } from "../hooks/useSettings";
 import {
   useAssistantMessageText,
+  useEnvironmentSupportsServerBrowser,
   useThreadError,
   useThreadShell,
   useTimelineVisibleTurnItems,
@@ -44,6 +48,7 @@ import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 
 import { BotAvatar } from "./BotAvatar";
+import { useBotBrowser } from "./BotBrowserContext";
 import { BotComposer, type BotComposerSend, type BotReplyTarget } from "./BotComposer";
 import { BotMessageActionRail, BotReactionBadge } from "./BotMessageActions";
 import { BotPendingRequests } from "./BotPendingRequests";
@@ -121,6 +126,40 @@ function BotLiveActivityRow({
         <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay>
       </span>
     </div>
+  );
+}
+
+function BotActiveBrowserPill({
+  threadRef,
+  onOpen,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly onOpen: () => void;
+}) {
+  usePreviewSession(threadRef);
+  const previewState = useThreadPreviewState(threadRef);
+  const hasServerTab = Object.values(previewState.sessions).some(
+    (session) => session.runtime === "server",
+  );
+  if (!hasServerTab) return null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="bots-glass bots-press bots-msg-in pointer-events-auto flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-medium"
+    >
+      <span className="bg-bot-fill size-2 rounded-full" aria-hidden />
+      <GlobeIcon className="size-3.5 text-bots-muted" />
+      <span>
+        <T>Browser active</T>
+      </span>
+      <span className="text-bots-faint" aria-hidden>
+        ·
+      </span>
+      <span className="text-bot-accent font-semibold">
+        <T>Open</T>
+      </span>
+    </button>
   );
 }
 
@@ -337,6 +376,8 @@ export function BotChat({
   const threadRef = activeThreadId === null ? null : scopeThreadRef(environmentId, activeThreadId);
   const shell = useThreadShell(threadRef);
   const items = useTimelineVisibleTurnItems(threadRef);
+  const { browserOpen, openBrowser } = useBotBrowser();
+  const serverBrowserSupported = useEnvironmentSupportsServerBrowser(environmentId);
   const threadError = useThreadError(threadRef);
   const rows = buildBotTimeline(items);
   const running = isThreadRunning(shell);
@@ -855,6 +896,9 @@ export function BotChat({
               )}
             </button>
           </div>
+          {threadRef !== null && serverBrowserSupported && !browserOpen ? (
+            <BotActiveBrowserPill threadRef={threadRef} onOpen={openBrowser} />
+          ) : null}
           {activeThreadId !== null ? (
             <div className="pointer-events-auto w-full max-w-3xl">
               <QueuedRunsControl

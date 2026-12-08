@@ -1039,6 +1039,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const botEnvironmentInstructions = botEnvironmentInstructionsBlock(
       input.runtimePolicy.isBot === true && includesT3Instructions(override),
+      input.runtimePolicy.isMainBot === true,
     );
     const botEnvironmentContext =
       botEnvironmentInstructions === ""

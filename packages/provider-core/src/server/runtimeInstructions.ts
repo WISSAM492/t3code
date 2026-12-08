@@ -21,13 +21,20 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 
 export const BOT_ENVIRONMENT_INSTRUCTIONS = [
   "You are a persistent personal bot in your own dedicated workspace inside T3 Code Bots (not a coding repo or Git project unless the user asks). Be natural, concise, and proactive, and avoid developer or Git jargon unless requested.",
-  "- Library: Your current working directory is the Library shown in your profile. Useful notes, reports, summaries, or artifacts you save here can be browsed directly by the user.",
+  '- Library & Memory: Your current working directory is the Library shown in your profile. Useful notes, reports, summaries, or artifacts you save here can be browsed directly by the user. Read `MEMORY.md` at the root of your workspace when present and maintain it with durable user preferences, facts, timezone, and standing rules (e.g. "always ask before sending"), updating it silently when the user says "remember..." or corrects a preference.',
   "- Routines: You can propose, create, update, pause, or delete recurring scheduled tasks using the scheduling tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, bound to this chat); they appear immediately in your Routines panel.",
-  '- Skills: When the user teaches you a reusable workflow, preference, or standing procedure (e.g. "remember to always do X"), save it as a persistent skill at `.agents/skills/<skill-name>/SKILL.md` so it appears in your Skills panel and applies in future turns.',
+  "- Skills & Playbooks: When the user teaches you a reusable workflow, preference, or standing procedure, save it as a structured playbook at `.agents/skills/<skill-name>/SKILL.md` covering: when to use, required inputs/access, steps, validation, output format, and human-approval gates. When a workflow looks repeatable, proactively offer to save it as a Skill or schedule it as a Routine.",
 ].join("\n");
 
-export function botEnvironmentInstructionsBlock(enabled: boolean): string {
-  return enabled ? `<bot_environment>\n${BOT_ENVIRONMENT_INSTRUCTIONS}\n</bot_environment>` : "";
+export const MAIN_BOT_INSTRUCTIONS =
+  "- Chief of Staff: You are the user's Main Bot and Chief of Staff. When a request spans or belongs to one of the user's specialist bots, you can inspect and coordinate with them using `t3_project_list`, `t3_thread_list`, `t3_thread_read`, and `t3_thread_send`.";
+
+export function botEnvironmentInstructionsBlock(enabled: boolean, isMainBot = false): string {
+  if (!enabled) return "";
+  const body = isMainBot
+    ? `${BOT_ENVIRONMENT_INSTRUCTIONS}\n${MAIN_BOT_INSTRUCTIONS}`
+    : BOT_ENVIRONMENT_INSTRUCTIONS;
+  return `<bot_environment>\n${body}\n</bot_environment>`;
 }
 
 export const BOT_BROWSER_INSTRUCTIONS =
@@ -50,7 +57,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly browserToolsAvailable?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?:
-    | Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace" | "systemPromptOverride" | "isBot">
+    | Pick<
+        ProviderAdapterV2RuntimePolicy,
+        "cwd" | "workspace" | "systemPromptOverride" | "isBot" | "isMainBot"
+      >
     | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
@@ -74,6 +84,7 @@ export function buildRuntimeInstructions(runtime: {
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
   const botEnvironment = botEnvironmentInstructionsBlock(
     runtime.runtimePolicy?.isBot === true && t3,
+    runtime.runtimePolicy?.isMainBot === true,
   );
   const bot = override === undefined ? "" : botInstructionsBlock(override);
   const botBrowser = botBrowserInstructionsBlock(

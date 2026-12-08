@@ -5525,3 +5525,96 @@ it.effect(
       );
     }),
 );
+
+it.effect("marks MCP credentials as bot only when the thread's project has a bot config", () =>
+  Effect.gen(function* () {
+    const codingProjectId = ProjectId.make("project-coding-mcp-bot-flag");
+    const botProjectId = ProjectId.make("project-bot-mcp-bot-flag");
+    const codingThreadId = ThreadId.make("thread-coding-mcp-bot-flag");
+    const botThreadId = ThreadId.make("thread-bot-mcp-bot-flag");
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const layerProjectService = Layer.mock(ProjectService.ProjectService)({
+      getById: (requestedProjectId) =>
+        Effect.succeedSome({
+          ...makeBrowserAccessProject(requestedProjectId),
+          bot:
+            requestedProjectId === botProjectId
+              ? {
+                  avatar: { shape: "blob" as const, color: "white" as const },
+                  isMain: false,
+                  systemPrompt: { mode: "append" as const, text: "" },
+                }
+              : null,
+        }),
+    });
+
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const now = yield* DateTime.now;
+      const codingSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: codingThreadId,
+      });
+      const botSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId: botThreadId,
+      });
+
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            threadId: codingThreadId,
+            projectId: codingProjectId,
+            now,
+          }),
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            threadId: botThreadId,
+            projectId: botProjectId,
+            now,
+          }),
+        ],
+      });
+
+      yield* manager.open({
+        threadId: codingThreadId,
+        providerSessionId: codingSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* manager.open({
+        threadId: botThreadId,
+        providerSessionId: botSessionId,
+        modelSelection,
+        runtimePolicy,
+      });
+
+      const issued = yield* Ref.get(mcpConfigs);
+      const codingToken = issued[0]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      const botToken = issued[1]?.authorizationHeader.replace(/^Bearer\s+/, "");
+      assert.isDefined(codingToken);
+      assert.isDefined(botToken);
+      const codingResolved = yield* registry.resolve(codingToken!);
+      const botResolved = yield* registry.resolve(botToken!);
+      assert.isDefined(codingResolved);
+      assert.isUndefined(codingResolved?.thread.bot);
+      assert.isTrue(botResolved?.thread.bot);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 1_000,
+          mcpConfigs,
+          projectServiceLayer: layerProjectService,
+        }),
+      ),
+    );
+  }),
+);

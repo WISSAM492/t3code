@@ -888,12 +888,20 @@ export function createEnvironmentThreadShellAtoms(input: {
     ),
   ).pipe(Atom.withLabel("environment-any-hiding-thread-tags"));
 
+  const anyBotProjectsAtom = Atom.make(
+    (get) =>
+      input.excludeBotThreads === true &&
+      Array.from(enabledEnvironmentIds(get(input.catalogValueAtom))).some(
+        (environmentId) => get(botProjectIdsAtom(environmentId)).size > 0,
+      ),
+  ).pipe(Atom.withLabel("environment-any-bot-projects"));
+
   /** threadShellsAtom without the threads the tag filter hides, for pickers and palettes. */
   let previousVisibleThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const visibleThreadShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
-    if (hidden.size === 0 && input.excludeBotThreads !== true) return threads;
+    if (hidden.size === 0 && !get(anyBotProjectsAtom)) return threads;
     const next = threads.filter(
       (thread) =>
         !hidden.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })) &&

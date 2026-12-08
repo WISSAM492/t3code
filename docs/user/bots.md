@@ -24,10 +24,10 @@ Open it from the bot's name at the top of the chat.
 
 - **Library** — the bot's folder, under `bots/` in T3 Code's data folder. Browse it, read files and add notes the bot can use.
 - **Computer** — whether the bot is working, which provider and model it uses, and a link to the full thread with tool activity.
-- **Routines** — daily messages that run as [scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks) in the bot's chat.
-- **Skills** — skills in the bot's `.agents/skills` folder.
+- **Routines** — hourly, daily, or weekly messages that run as [scheduled tasks](./project-settings.md#scheduled-tasks-and-webhooks) in the bot's chat, with a **Run now** button on each routine.
+- **Skills** — skills in the bot's `.agents/skills` folder; tap any skill to view or edit its `SKILL.md`.
 - **Notifications** — mute one bot without changing your other notification settings.
 
-If a bot needs an approval or an answer, its chat links to the full thread, where you can respond.
+If a bot needs an approval, an answer, or a secret, you can respond inline right in its chat.
 
 Deleting a bot deletes its conversations; the files in its folder stay on disk.

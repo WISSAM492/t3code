@@ -2703,6 +2703,7 @@ export function makeClaudeQueryOptions(input: {
   /** A bot's prompt: `replace` swaps out Claude Code's own system prompt. */
   readonly systemPromptOverride?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["systemPromptOverride"];
   readonly isBot?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["isBot"];
+  readonly isMainBot?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["isMainBot"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -2832,6 +2833,7 @@ export function makeClaudeQueryOptions(input: {
         workspace: input.workspace,
         ...(override === undefined ? {} : { systemPromptOverride: override }),
         ...(input.isBot === true ? { isBot: true } : {}),
+        ...(input.isMainBot === true ? { isMainBot: true } : {}),
       },
     }) +
       (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined || !t3Instructions
@@ -4356,11 +4358,20 @@ export function claudeEffectiveQueryPolicyKey(
     readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
     readonly sdkSettings?: ClaudeSdkSettings;
   },
-  // Folders are fixed when a query starts, so a changed list needs a new one.
+  // Folders and bot prompt overrides are fixed when a query starts, so changes need a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
+  promptPolicy?: Pick<
+    ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+    "systemPromptOverride" | "isBot" | "isMainBot"
+  >,
 ): string {
   return JSON.stringify({
     workspace,
+    ...(promptPolicy?.systemPromptOverride === undefined
+      ? {}
+      : { systemPromptOverride: promptPolicy.systemPromptOverride }),
+    ...(promptPolicy?.isBot === true ? { isBot: true } : {}),
+    ...(promptPolicy?.isMainBot === true ? { isMainBot: true } : {}),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -14775,14 +14786,24 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
+          const promptPolicy = {
+            ...(turnInput.runtimePolicy.systemPromptOverride === undefined
+              ? {}
+              : { systemPromptOverride: turnInput.runtimePolicy.systemPromptOverride }),
+            ...(turnInput.runtimePolicy.isBot === true ? { isBot: true } : {}),
+            ...(turnInput.runtimePolicy.isMainBot === true ? { isMainBot: true } : {}),
+          };
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
+            promptPolicy,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
+            undefined,
+            promptPolicy,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -15020,6 +15041,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { systemPromptOverride: turnInput.runtimePolicy.systemPromptOverride }),
             ...(turnInput.runtimePolicy.isBot === true ? { isBot: true } : {}),
+            ...(turnInput.runtimePolicy.isMainBot === true ? { isMainBot: true } : {}),
             attachmentsDir,
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.

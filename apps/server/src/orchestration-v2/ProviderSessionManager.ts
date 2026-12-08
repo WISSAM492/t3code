@@ -785,7 +785,7 @@ export const layerWithOptions = (
                       ? projectService.value.getById(thread.projectId).pipe(
                           Effect.map((project) => ({
                             subagent: thread.lineage.relationshipToParent === "subagent",
-                            bot: Option.isSome(project) && project.value.bot !== undefined,
+                            bot: Option.isSome(project) && project.value.bot != null,
                           })),
                         )
                       : Effect.succeed({

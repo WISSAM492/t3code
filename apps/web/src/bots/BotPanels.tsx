@@ -8,12 +8,17 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   FolderIcon,
+  GlobeIcon,
+  PlayIcon,
   PlusIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useState } from "react";
 
+import { cn } from "~/lib/utils";
+
 import ChatMarkdown from "../components/ChatMarkdown";
+import { Spinner } from "../components/ui/spinner";
 import { toastManager } from "../components/ui/toast";
 import { useClientSettings } from "../hooks/useSettings";
 import { projectEnvironment } from "../state/projects";
@@ -22,6 +27,7 @@ import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { scheduleLabel } from "../components/settings/scheduledTasksSettings.logic";
 
+import { useBotBrowser } from "./BotBrowserContext";
 import { BotSwitch } from "./BotSwitch";
 import { isThreadRunning, type BotListEntry } from "./botModel";
 import { resolveBotDefaults } from "./botDefaults";
@@ -249,6 +255,7 @@ export function BotComputerPanel({
   readonly onBack: () => void;
 }) {
   const gt = useGT();
+  const { openBrowser } = useBotBrowser();
   const { environmentId } = entry.project;
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const defaults = resolveBotDefaults(settings, entry.project.id);
@@ -276,11 +283,19 @@ export function BotComputerPanel({
         <T>Folder</T>
       </p>
       <p className="bots-group px-4 py-3 text-sm break-all">{entry.project.workspaceRoot}</p>
+      <button
+        type="button"
+        onClick={openBrowser}
+        className="bots-pill mt-4 flex h-10 items-center justify-center gap-2 text-sm font-medium"
+      >
+        <GlobeIcon className="size-4 text-bots-muted" />
+        <T>Open shared browser</T>
+      </button>
       {thread !== null ? (
         <Link
           to="/$environmentId/$threadId"
           params={{ environmentId, threadId: thread.id }}
-          className="bots-pill mt-4 flex h-10 items-center justify-center text-sm font-medium"
+          className="bots-pill mt-2.5 flex h-10 items-center justify-center text-sm font-medium"
         >
           <T>Open the full thread with tool activity</T>
         </Link>
@@ -290,6 +305,8 @@ export function BotComputerPanel({
 }
 
 const ROUTINE_TIME_PATTERN = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+const HOUR_MS = 60 * 60 * 1000;
+type RoutineCadence = "hourly" | "daily" | "weekly";
 
 /** Scheduled tasks bound to this bot. Each run lands in the bot's chat. */
 export function BotRoutinesPanel({
@@ -313,32 +330,78 @@ export function BotRoutinesPanel({
     serverEnvironment.setScheduledTaskEnabled,
     "bot routine toggle",
   );
+  const canRunTaskNow = useAtomValue(
+    serverEnvironment.runScheduledTaskNow.permissionAtom(environmentId),
+  );
+  const runTaskNow = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
+    label: "bot routine run now",
+    reportFailure: false,
+  });
   const deleteTask = useAtomCommand(serverEnvironment.deleteScheduledTask, "bot routine delete");
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
     label: "bot routine create",
     reportFailure: false,
   });
+  const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [cadence, setCadence] = useState<RoutineCadence>("daily");
   const [time, setTime] = useState("09:00");
+  const [weekdays, setWeekdays] = useState<ReadonlyArray<number>>([1]);
   const tasks = (tasksQuery.data?.tasks ?? []).filter(
     (task) => task.projectId === entry.project.id,
   );
   const model = entry.thread?.modelSelection ?? defaults.modelSelection;
-  const canCreate =
-    title.trim() !== "" &&
-    prompt.trim() !== "" &&
-    ROUTINE_TIME_PATTERN.test(time) &&
-    model !== null;
+  const scheduleValid =
+    cadence === "hourly" ||
+    (ROUTINE_TIME_PATTERN.test(time) && (cadence === "daily" || weekdays.length > 0));
+  const canCreate = title.trim() !== "" && prompt.trim() !== "" && scheduleValid && model !== null;
+
+  const weekdayOptions: ReadonlyArray<readonly [number, string]> = [
+    [0, gt`Sun`],
+    [1, gt`Mon`],
+    [2, gt`Tue`],
+    [3, gt`Wed`],
+    [4, gt`Thu`],
+    [5, gt`Fri`],
+    [6, gt`Sat`],
+  ];
+
+  const toggleWeekday = (day: number) =>
+    setWeekdays((current) =>
+      current.includes(day) ? current.filter((value) => value !== day) : [...current, day],
+    );
+
+  const runNow = async (task: ScheduledTask) => {
+    if (runningTaskId !== null) return;
+    setRunningTaskId(task.id);
+    const result = await runTaskNow({ environmentId, input: { id: task.id } });
+    setRunningTaskId(null);
+    if (result._tag === "Failure") {
+      reportFailure(gt`Could not run the routine`, squashAtomCommandFailure(result));
+      return;
+    }
+    toastManager.add({ type: "success", title: gt`Started ${{ title: task.title }}` });
+  };
 
   const create = async () => {
     if (!canCreate || model === null) return;
+    const schedule: ScheduledTaskUpsertInput["schedule"] =
+      cadence === "hourly"
+        ? { type: "interval", everyMs: HOUR_MS }
+        : cadence === "weekly"
+          ? {
+              type: "fixed_time",
+              timeOfDay: time,
+              weekdays: [...weekdays].toSorted((left, right) => left - right),
+            }
+          : { type: "fixed_time", timeOfDay: time };
     const input: ScheduledTaskUpsertInput = {
       title: title.trim(),
       prompt: prompt.trim(),
       enabled: true,
-      schedule: { type: "fixed_time", timeOfDay: time },
+      schedule,
       projectId: entry.project.id,
       // Runs continue the bot's current chat so their replies read like any other message.
       ...(entry.thread === null
@@ -357,6 +420,8 @@ export function BotRoutinesPanel({
     setAdding(false);
     setTitle("");
     setPrompt("");
+    setCadence("daily");
+    setWeekdays([1]);
   };
 
   const toggle = (task: ScheduledTask, enabled: boolean) =>
@@ -366,36 +431,50 @@ export function BotRoutinesPanel({
     <div className="flex flex-col">
       <PanelHeader title={gt`Routines`} onBack={onBack} />
       <div className="bots-group">
-        {tasks.map((task) => (
-          <div key={task.id} className="bots-row py-2.5">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-base" dir="auto">
-                {task.title}
+        {tasks.map((task) => {
+          const isRunning = runningTaskId === task.id;
+          return (
+            <div key={task.id} className="bots-row py-2.5">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-base" dir="auto">
+                  {task.title}
+                </span>
+                <span className="truncate text-xs text-bots-muted">
+                  {scheduleLabel(
+                    task.schedule,
+                    timestampFormat,
+                    tasksQuery.data?.timeZone,
+                    task.nextRunAt,
+                    resolve,
+                  )}
+                </span>
               </span>
-              <span className="truncate text-xs text-bots-muted">
-                {scheduleLabel(
-                  task.schedule,
-                  timestampFormat,
-                  tasksQuery.data?.timeZone,
-                  task.nextRunAt,
-                  resolve,
-                )}
-              </span>
-            </span>
-            <BotSwitch
-              checked={task.enabled}
-              onCheckedChange={(enabled) => toggle(task, enabled)}
-            />
-            <button
-              type="button"
-              className="bots-pill flex size-8 items-center justify-center"
-              aria-label={gt`Delete ${{ title: task.title }}`}
-              onClick={() => void deleteTask({ environmentId, input: { id: task.id } })}
-            >
-              <Trash2Icon className="size-4 text-bots-muted" />
-            </button>
-          </div>
-        ))}
+              {canRunTaskNow && task.schedule.type !== "webhook" ? (
+                <button
+                  type="button"
+                  className="bots-pill flex size-8 items-center justify-center text-bots-muted disabled:opacity-40"
+                  aria-label={gt`Run ${{ title: task.title }} now`}
+                  disabled={runningTaskId !== null}
+                  onClick={() => void runNow(task)}
+                >
+                  {isRunning ? <Spinner className="size-3.5" /> : <PlayIcon className="size-3.5" />}
+                </button>
+              ) : null}
+              <BotSwitch
+                checked={task.enabled}
+                onCheckedChange={(enabled) => toggle(task, enabled)}
+              />
+              <button
+                type="button"
+                className="bots-pill flex size-8 items-center justify-center"
+                aria-label={gt`Delete ${{ title: task.title }}`}
+                onClick={() => void deleteTask({ environmentId, input: { id: task.id } })}
+              >
+                <Trash2Icon className="size-4 text-bots-muted" />
+              </button>
+            </div>
+          );
+        })}
         {tasks.length === 0 ? (
           <p className="px-4 py-5 text-sm text-bots-muted">
             {tasksQuery.error ??
@@ -404,7 +483,7 @@ export function BotRoutinesPanel({
         ) : null}
       </div>
       {adding ? (
-        <div className="bots-group mt-4 flex flex-col gap-2 p-3">
+        <div className="bots-group mt-4 flex flex-col gap-2.5 p-3">
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -422,18 +501,66 @@ export function BotRoutinesPanel({
             aria-label={gt`Routine message`}
             className="bots-field resize-y"
           />
-          <label className="flex items-center gap-3 px-1 text-sm">
-            <span className="flex-1">
-              <T>Every day at</T>
-            </span>
-            <input
-              type="time"
-              value={time}
-              onChange={(event) => setTime(event.target.value)}
-              className="bots-field w-32"
-              aria-label={gt`Time of day`}
-            />
-          </label>
+          <div className="flex gap-1 rounded-full bg-bots-bg p-1">
+            {(
+              [
+                ["hourly", gt`Hourly`],
+                ["daily", gt`Daily`],
+                ["weekly", gt`Weekly`],
+              ] as const
+            ).map(([option, label]) => (
+              <button
+                key={option}
+                type="button"
+                className={cn(
+                  "flex-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                  cadence === option
+                    ? "bg-bots-surface-elevated text-bots-text"
+                    : "text-bots-muted",
+                )}
+                onClick={() => setCadence(option)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {cadence !== "hourly" ? (
+            <label className="flex items-center gap-3 px-1 text-sm">
+              <span className="flex-1">
+                {cadence === "weekly" ? <T>At</T> : <T>Every day at</T>}
+              </span>
+              <input
+                type="time"
+                value={time}
+                onChange={(event) => setTime(event.target.value)}
+                className="bots-field w-32"
+                aria-label={gt`Time of day`}
+              />
+            </label>
+          ) : null}
+          {cadence === "weekly" ? (
+            <div className="flex flex-wrap gap-1.5 px-0.5">
+              {weekdayOptions.map(([day, label]) => {
+                const selected = weekdays.includes(day);
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={selected}
+                    className={cn(
+                      "bots-press rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                      selected
+                        ? "bg-bot-fill text-bot-on-fill"
+                        : "bg-bots-surface-elevated text-bots-muted",
+                    )}
+                    onClick={() => toggleWeekday(day)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           {model === null ? (
             <p className="px-1 text-xs text-bots-muted">
               <T>Choose a model for this bot first.</T>
@@ -518,13 +645,28 @@ export function BotSkillsPanel({
   readonly onBack: () => void;
 }) {
   const gt = useGT();
+  const resolve = useMessages();
   const { environmentId, workspaceRoot } = entry.project;
   const { skills, refresh, isPending } = useBotSkills(entry);
-  const writeFile = useAtomCommand(projectEnvironment.writeFile, "bot skill create");
+  const writeFile = useAtomCommand(projectEnvironment.writeFile, "bot skill save");
+  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [body, setBody] = useState("");
+  const selectedSkillPath =
+    selectedSkill === null ? null : `${BOT_SKILLS_DIRECTORY}/${selectedSkill}/SKILL.md`;
+  const skillFile = useEnvironmentQuery(
+    selectedSkillPath === null
+      ? null
+      : projectEnvironment.readFile({
+          environmentId,
+          input: { cwd: workspaceRoot, relativePath: selectedSkillPath },
+        }),
+    resolve,
+  );
   const slug = name.trim().toLowerCase().replace(/\s+/g, "-");
   const canCreate = SKILL_NAME_PATTERN.test(slug) && description.trim() !== "";
 
@@ -550,14 +692,107 @@ export function BotSkillsPanel({
     refresh();
   };
 
+  const saveEdit = async () => {
+    if (selectedSkillPath === null || editingDraft === null || savingEdit) return;
+    setSavingEdit(true);
+    const result = await writeFile({
+      environmentId,
+      input: { cwd: workspaceRoot, relativePath: selectedSkillPath, contents: editingDraft },
+    });
+    setSavingEdit(false);
+    if (result._tag === "Failure") {
+      reportFailure(gt`Could not save the skill`, squashAtomCommandFailure(result));
+      return;
+    }
+    setEditingDraft(null);
+    skillFile.refresh();
+  };
+
+  if (selectedSkill !== null) {
+    return (
+      <div className="flex flex-col">
+        <PanelHeader
+          title={selectedSkill}
+          onBack={() => {
+            setSelectedSkill(null);
+            setEditingDraft(null);
+          }}
+        />
+        {editingDraft !== null ? (
+          <div className="bots-group flex flex-col gap-2.5 p-3">
+            <textarea
+              value={editingDraft}
+              onChange={(event) => setEditingDraft(event.target.value)}
+              rows={14}
+              dir="auto"
+              aria-label={gt`Skill contents`}
+              className="bots-field resize-y font-mono text-sm leading-relaxed"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="bots-pill h-9 px-4 text-sm"
+                disabled={savingEdit}
+                onClick={() => setEditingDraft(null)}
+              >
+                <T>Cancel</T>
+              </button>
+              <button
+                type="button"
+                className="bg-bot-fill text-bot-on-fill disabled:opacity-35 h-9 rounded-full px-4 text-sm font-semibold"
+                disabled={savingEdit}
+                onClick={() => void saveEdit()}
+              >
+                <T>Save</T>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="bots-group p-4" dir="auto">
+              {skillFile.data === null ? (
+                <p className="text-sm text-bots-muted">{skillFile.error ?? gt`Loading…`}</p>
+              ) : (
+                <ChatMarkdown
+                  text={skillFile.data.contents}
+                  cwd={workspaceRoot}
+                  environmentId={environmentId}
+                />
+              )}
+            </div>
+            {skillFile.data !== null && !skillFile.data.truncated && !skillFile.data.readOnly ? (
+              <button
+                type="button"
+                disabled={skillFile.isPending}
+                className="bots-pill mt-4 flex h-10 items-center justify-center text-sm font-medium disabled:opacity-40"
+                onClick={() => setEditingDraft(skillFile.data?.contents ?? "")}
+              >
+                <T>Edit SKILL.md</T>
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col">
       <PanelHeader title={gt`Skills`} onBack={onBack} />
       <div className="bots-group">
         {skills.map((skill) => (
-          <div key={skill} className="bots-row">
-            <span className="min-w-0 flex-1 truncate font-mono text-sm">{skill}</span>
-          </div>
+          <button
+            key={skill}
+            type="button"
+            className="bots-row"
+            onClick={() => {
+              setEditingDraft(null);
+              setSelectedSkill(skill);
+            }}
+          >
+            <span className="min-w-0 flex-1 truncate text-left font-mono text-sm">{skill}</span>
+            <ChevronRightIcon className="size-4 shrink-0 text-bots-faint" />
+          </button>
         ))}
         {skills.length === 0 ? (
           <p className="px-4 py-5 text-sm text-bots-muted">

@@ -21,7 +21,7 @@ import {
   MessageSquarePlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn, newMessageId, newThreadId } from "~/lib/utils";
@@ -350,6 +350,49 @@ function Divider({ at }: { readonly at: Date }) {
   );
 }
 
+function BotTimelineContent({
+  scrollerRef,
+  pinnedRef,
+  lastScrollTopRef,
+  className,
+  children,
+}: {
+  readonly scrollerRef: RefObject<HTMLDivElement | null>;
+  readonly pinnedRef: RefObject<boolean>;
+  readonly lastScrollTopRef: RefObject<number>;
+  readonly className: string;
+  readonly children: ReactNode;
+}) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+
+  // Opens at the newest message and follows streaming growth while pinned. Remounts on
+  // conversation switch via key={threadKey} so UI re-renders never yank scroll back to bottom.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes ResizeObserver on the message container to keep pinned scroll at bottom during streaming
+  useEffect(() => {
+    const content = contentRef.current;
+    const scrollElement = scrollerRef.current;
+    if (content === null || scrollElement === null) return;
+    pinnedRef.current = true;
+    scrollElement.scrollTop = scrollElement.scrollHeight;
+    lastScrollTopRef.current = scrollElement.scrollTop;
+    let previousHeight = content.scrollHeight;
+    return observeResize(content, () => {
+      const nextHeight = content.scrollHeight;
+      if (pinnedRef.current && nextHeight !== previousHeight) {
+        scrollElement.scrollTop = scrollElement.scrollHeight;
+        lastScrollTopRef.current = scrollElement.scrollTop;
+      }
+      previousHeight = nextHeight;
+    });
+  }, [lastScrollTopRef, pinnedRef, scrollerRef]);
+
+  return (
+    <div ref={contentRef} className={className}>
+      {children}
+    </div>
+  );
+}
+
 export function BotChat({
   entry,
   threadId,
@@ -398,7 +441,11 @@ export function BotChat({
   const scroller = useRef<HTMLDivElement | null>(null);
   const composerInputRef = useRef<HTMLTextAreaElement | null>(null);
   const pinned = useRef(true);
-  const [atBottom, setAtBottom] = useState(true);
+  const lastScrollTop = useRef(0);
+  const [bottomState, setBottomState] = useState<{
+    readonly threadKey: string;
+    readonly atBottom: boolean;
+  }>({ threadKey: activeThreadId ?? "new", atBottom: true });
   const [replyState, setReplyState] = useState<{
     readonly threadKey: string;
     readonly target: BotReplyTarget | null;
@@ -412,6 +459,8 @@ export function BotChat({
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const threadKey = activeThreadId ?? "new";
   const reactionThreadKey = `${environmentId}:${project.id}:${threadKey}`;
+  const atBottom = bottomState.threadKey === threadKey ? bottomState.atBottom : true;
+  const setAtBottom = (next: boolean) => setBottomState({ threadKey, atBottom: next });
   const replyTarget = replyState.threadKey === threadKey ? replyState.target : null;
   const setReplyTarget = (target: BotReplyTarget | null) => setReplyState({ threadKey, target });
   const editingQueuedRun =
@@ -444,6 +493,7 @@ export function BotChat({
       `[data-bot-message-id="${CSS.escape(match.message.id)}"]`,
     );
     if (element instanceof HTMLElement) {
+      pinned.current = false;
       element.scrollIntoView({ behavior: "smooth", block: "center" });
       setHighlightedMessageId(match.message.id);
       window.setTimeout(() => {
@@ -500,23 +550,9 @@ export function BotChat({
 
   const scrollToBottom = (behavior: ScrollBehavior) => {
     const element = scroller.current;
-    if (element !== null) element.scrollTo({ top: element.scrollHeight, behavior });
-  };
-
-  // Opens at the newest message and stays there while a reply streams in, unless the reader
-  // scrolled up. Keyed by conversation, so switching chats starts at the bottom again.
-  const bindContent = (element: HTMLDivElement | null) => {
     if (element === null) return;
-    scrollToBottom("auto");
-    let previousHeight = element.scrollHeight;
-    return observeResize(element, () => {
-      const nextHeight = element.scrollHeight;
-      if (pinned.current && nextHeight !== previousHeight) {
-        const delta = Math.abs(nextHeight - previousHeight);
-        scrollToBottom(delta > 0 && delta < 280 ? "smooth" : "auto");
-      }
-      previousHeight = nextHeight;
-    });
+    element.scrollTo({ top: element.scrollHeight, behavior });
+    if (behavior !== "smooth") lastScrollTop.current = element.scrollTop;
   };
 
   const shouldVisit = shell !== null && isThreadUnread(shell) && atBottom;
@@ -547,6 +583,8 @@ export function BotChat({
       return false;
     }
     pinned.current = true;
+    setAtBottom(true);
+    scrollToBottom("auto");
     const outgoingText =
       replyTarget !== null ? formatBotReplyMessage(replyTarget.preview, text) : text;
     const message = {
@@ -780,17 +818,30 @@ export function BotChat({
       <div
         ref={scroller}
         className="bots-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
+        onWheel={(event) => {
+          if (event.deltaY < 0) pinned.current = false;
+        }}
         onScroll={(event) => {
           const element = event.currentTarget;
-          const near =
-            element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
-          pinned.current = near;
+          const scrollTop = element.scrollTop;
+          const distanceFromBottom = element.scrollHeight - scrollTop - element.clientHeight;
+          const near = distanceFromBottom < NEAR_BOTTOM_PX;
+          if (distanceFromBottom <= 4) {
+            pinned.current = true;
+          } else if (scrollTop < lastScrollTop.current) {
+            pinned.current = false;
+          } else if (near && scrollTop > lastScrollTop.current) {
+            pinned.current = true;
+          }
+          lastScrollTop.current = scrollTop;
           if (near !== atBottom) setAtBottom(near);
         }}
       >
-        <div
-          key={activeThreadId ?? "new"}
-          ref={bindContent}
+        <BotTimelineContent
+          key={threadKey}
+          scrollerRef={scroller}
+          pinnedRef={pinned}
+          lastScrollTopRef={lastScrollTop}
           className={cn(
             "mx-auto flex w-full max-w-3xl flex-col gap-3.5 px-4 pb-48",
             compact ? "pt-28" : "pt-22",
@@ -863,7 +914,7 @@ export function BotChat({
               items={items}
             />
           ) : null}
-        </div>
+        </BotTimelineContent>
       </div>
 
       <div className="bots-scrim-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 pb-safe">

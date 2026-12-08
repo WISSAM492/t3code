@@ -19,6 +19,8 @@ import { sameData } from "./sameData.ts";
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { delegatedChildIsWorking, presentThreadShell, threadRuntimeIsActive } from "./models.ts";
 import { hiddenThreadKeys, NO_HIDDEN_THREADS } from "./threadTagFilter.ts";
+
+const NO_BOT_PROJECTS: ReadonlySet<ProjectId> = new Set();
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import {
@@ -358,6 +360,11 @@ export function createEnvironmentThreadShellAtoms(input: {
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
+  /**
+   * Leaves bots' threads out of the display lists, for a client with a separate Bots mode.
+   * Point reads, `threadShellsAtom` and project-scoped reads keep them.
+   */
+  readonly excludeBotThreads?: boolean;
 }) {
   // Point reads and aggregate lists share values without keeping an atom alive
   // for every listed thread. Replaced source objects can be collected.
@@ -790,6 +797,28 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-thread-shells-for-projects:${key}`));
   });
 
+  const botProjectIdsAtom = Atom.family((environmentId: EnvironmentId) => {
+    let previous: ReadonlySet<ProjectId> = NO_BOT_PROJECTS;
+    return Atom.make((get): ReadonlySet<ProjectId> => {
+      if (input.excludeBotThreads !== true) return NO_BOT_PROJECTS;
+      const next = new Set<ProjectId>();
+      for (const project of get(input.snapshotAtom(environmentId))?.projects ?? []) {
+        if (project.bot != null) next.add(project.id);
+      }
+      if (next.size === previous.size && [...next].every((id) => previous.has(id))) {
+        return previous;
+      }
+      previous = next.size === 0 ? NO_BOT_PROJECTS : next;
+      return previous;
+    }).pipe(Atom.withLabel(`environment-bot-project-ids:${environmentId}`));
+  });
+  const isBotThread = (
+    get: Atom.AtomContext,
+    environmentId: EnvironmentId,
+    thread: { readonly projectId: ProjectId },
+  ) =>
+    input.excludeBotThreads === true && get(botProjectIdsAtom(environmentId)).has(thread.projectId);
+
   let previousThreadRefs: ReadonlyArray<ScopedThreadRef> = [];
   const threadRefsAtom = Atom.make((get) => {
     const refs: ScopedThreadRef[] = [];
@@ -864,11 +893,13 @@ export function createEnvironmentThreadShellAtoms(input: {
   const visibleThreadShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);
     const hidden = get(hiddenThreadKeysAtom);
-    if (hidden.size === 0) return threads;
+    if (hidden.size === 0 && input.excludeBotThreads !== true) return threads;
     const next = threads.filter(
       (thread) =>
-        !hidden.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })),
+        !hidden.has(threadKey({ environmentId: thread.environmentId, threadId: thread.id })) &&
+        !isBotThread(get, thread.environmentId, thread),
     );
+    if (next.length === threads.length) return threads;
     if (arrayElementsEqual(previousVisibleThreadShells, next)) return previousVisibleThreadShells;
     previousVisibleThreadShells = next;
     return next;
@@ -883,7 +914,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     for (const ref of get(threadRefsAtom)) {
       if (hidden.has(threadKey(ref))) continue;
       const shell = get(quietThreadShellAtomFamily(threadKey(ref)));
-      if (shell !== null) next.push(shell);
+      if (shell !== null && !isBotThread(get, ref.environmentId, shell)) next.push(shell);
     }
     if (arrayElementsEqual(previousQuietThreadShells, next)) return previousQuietThreadShells;
     previousQuietThreadShells = next;
@@ -932,6 +963,7 @@ export function createEnvironmentThreadShellAtoms(input: {
       for (const thread of get(environmentThreadsAtom(environmentId))) {
         if (
           thread.archivedAt !== null ||
+          isBotThread(get, environmentId, thread) ||
           isShownUnderParent({ environmentId, threadId: thread.id }, thread.lineage, underParent) ||
           (hidden.size > 0 && hidden.has(threadKey({ environmentId, threadId: thread.id })))
         ) {
@@ -984,6 +1016,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     environmentThreadIndexAtom,
     environmentThreadRefsAtom,
     environmentThreadRefsByProjectAtom,
+    botProjectIdsAtom,
     threadRefsAtom,
     threadShellsAtom,
     visibleThreadShellsAtom,

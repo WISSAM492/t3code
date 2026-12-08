@@ -25,6 +25,11 @@ export function createEnvironmentProjectAtoms(input: {
   readonly serverConfigValueAtom?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<Pick<ServerConfig, "scratchWorkspaceRoot"> | null>;
+  /**
+   * Leaves bots out of `projectsAtom`, for a client with a separate Bots mode. Point reads and
+   * `botProjectsAtom` still see them.
+   */
+  readonly excludeBots?: boolean;
 }) {
   const environmentProjectsAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(
@@ -102,18 +107,38 @@ export function createEnvironmentProjectAtoms(input: {
     return refs;
   }).pipe(Atom.withLabel("environment-project-refs"));
 
-  let previousProjects: ReadonlyArray<EnvironmentProject> = [];
-  const projectsAtom = Atom.make((get) => {
+  let previousAllProjects: ReadonlyArray<EnvironmentProject> = [];
+  const allProjectsAtom = Atom.make((get) => {
     const next = get(projectRefsAtom).flatMap((ref) => {
       const project = get(projectAtomFamily(projectKey(ref)));
       return project === null ? [] : [project];
     });
-    if (arrayElementsEqual(previousProjects, next)) {
-      return previousProjects;
+    if (arrayElementsEqual(previousAllProjects, next)) {
+      return previousAllProjects;
     }
-    previousProjects = next;
-    return previousProjects;
-  }).pipe(Atom.withLabel("environment-project-list"));
+    previousAllProjects = next;
+    return previousAllProjects;
+  }).pipe(Atom.withLabel("environment-all-project-list"));
+
+  const filteredProjectsAtom = (label: string, keep: (project: EnvironmentProject) => boolean) => {
+    let previous: ReadonlyArray<EnvironmentProject> = [];
+    return Atom.make((get) => {
+      const all = get(allProjectsAtom);
+      const next = all.filter(keep);
+      if (next.length === all.length) return all;
+      if (arrayElementsEqual(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(label));
+  };
+
+  const projectsAtom = input.excludeBots
+    ? filteredProjectsAtom("environment-project-list", (project) => project.bot == null)
+    : allProjectsAtom;
+  const botProjectsAtom = filteredProjectsAtom(
+    "environment-bot-project-list",
+    (project) => project.bot != null,
+  );
 
   const projectConfigsReadyAtom = Atom.make((get) => {
     const catalog = get(input.catalogValueAtom);
@@ -132,6 +157,7 @@ export function createEnvironmentProjectAtoms(input: {
     environmentProjectRefsAtom,
     projectRefsAtom,
     projectsAtom,
+    botProjectsAtom,
     projectConfigsReadyAtom,
     projectAtom: (ref: ScopedProjectRef) => projectAtomFamily(projectKey(ref)),
   };

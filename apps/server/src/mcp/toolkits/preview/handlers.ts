@@ -63,6 +63,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview");
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   let targetTabId = tabId;
+  const forceServerHost = scope.thread.bot === true;
   const result = yield* broker.invoke<A>({
     onTargetTab: (resolvedTabId) => {
       targetTabId = resolvedTabId;
@@ -70,6 +71,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
     scope,
     operation,
     input,
+    ...(forceServerHost ? { forceServerHost: true } : {}),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(tabId === undefined ? {} : { tabId }),
   });
@@ -83,6 +85,7 @@ const invoke = Effect.fn("PreviewToolkit.invoke")(function* <A>(
       scope,
       operation: "status",
       input: {},
+      ...(forceServerHost ? { forceServerHost: true } : {}),
       timeoutMs: 500,
       updateCurrentTab: false,
       ...(statusTabId === undefined ? {} : { tabId: statusTabId }),

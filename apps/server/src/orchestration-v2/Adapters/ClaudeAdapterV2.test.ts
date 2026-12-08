@@ -719,6 +719,31 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
   });
 
+  it("replaces Claude Code's prompt with a bot's, keeping T3 Code's guidance out unless asked", () => {
+    const optionsFor = (includeT3Instructions?: boolean) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-bot",
+        resume: false,
+        cwd: "/bots/study",
+        mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1:43123/mcp" } },
+        systemPromptOverride: {
+          mode: "replace",
+          text: "You are a study helper.",
+          ...(includeT3Instructions === undefined ? {} : { includeT3Instructions }),
+        },
+      }).systemPrompt;
+
+    const bare = optionsFor();
+    assert.isString(bare);
+    assert.include(
+      bare as string,
+      "<bot_instructions>\nYou are a study helper.\n</bot_instructions>",
+    );
+    assert.notInclude(bare as string, "Use `delegate_task`");
+    assert.include(optionsFor(true) as string, "Use `delegate_task`");
+  });
+
   it("logs --settings key names without their values", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,

@@ -9,6 +9,11 @@ export function isAppModalPage(pathname: string) {
   return pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/usage";
 }
 
+/** Bots mode has its own shell; "back to code" must not land on it. */
+export function isBotsPage(pathname: string) {
+  return pathname === "/bots" || pathname.startsWith("/bots/");
+}
+
 export function isSidebarUtilityPage(pathname: string) {
   return (
     pathname.startsWith("/projects/") ||
@@ -71,7 +76,7 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (!isSidebarUtilityPage(pathname) && !isBotsPage(pathname)) mainAppHref = href;
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.

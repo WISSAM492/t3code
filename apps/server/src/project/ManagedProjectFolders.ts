@@ -3,6 +3,7 @@ import {
   GitCommandError,
   type GitManagerServiceError,
   ProjectId,
+  type ProjectBot,
   type ProjectScript,
   type ThreadId,
   VcsProcessSpawnError,
@@ -125,6 +126,8 @@ export class ManagedProjectFolders extends Context.Service<
     readonly createNamedProject: (input: {
       readonly name: string;
       readonly scripts?: readonly ProjectScript[];
+      /** A bot gets a plain folder under the bots root, not a scaffolded repository. */
+      readonly bot?: ProjectBot | undefined;
     }) => Effect.Effect<
       {
         readonly projectId: ProjectId;
@@ -395,35 +398,28 @@ const make = Effect.gen(function* () {
   });
 
   const namedProjectsRoot = path.resolve(config.baseDir, "projects");
+  const botsRoot = path.resolve(config.baseDir, "bots");
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
+    root: string = namedProjectsRoot,
   ) {
     yield* fileSystem
-      .makeDirectory(namedProjectsRoot, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
-        ),
-      );
+      .makeDirectory(root, { recursive: true })
+      .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: root, cause })));
     const folderName = newProjectFolderName(name);
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
           attempt > MAX_NAMED_FOLDER_ATTEMPTS
             ? Option.none()
-            : Option.some(
-                path.join(
-                  namedProjectsRoot,
-                  attempt === 1 ? folderName : `${folderName}-${attempt}`,
-                ),
-              ),
+            : Option.some(path.join(root, attempt === 1 ? folderName : `${folderName}-${attempt}`)),
         ),
       (folder, cause) => new NamedProjectFolderError({ folder, cause }),
     );
     if (Option.isSome(claimed)) return claimed.value;
     return yield* new NamedProjectFolderError({
-      folder: path.join(namedProjectsRoot, folderName),
+      folder: path.join(root, folderName),
       cause: `Every folder name for "${folderName}" is taken.`,
     });
   });
@@ -475,12 +471,22 @@ const make = Effect.gen(function* () {
   const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    const workspaceRoot = yield* claimNamedFolder(input.name);
+    const bot = input.bot;
+    const workspaceRoot = yield* claimNamedFolder(
+      input.name,
+      bot === undefined ? namedProjectsRoot : botsRoot,
+    );
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);
     const prepared = yield* Effect.all([
-      scaffoldRepository(workspaceRoot, input.name).pipe(
+      (bot === undefined
+        ? scaffoldRepository(workspaceRoot, input.name)
+        : // The Skills screen lists this folder; it exists from the start so agents find it.
+          fileSystem
+            .makeDirectory(path.join(workspaceRoot, ".agents", "skills"), { recursive: true })
+            .pipe(Effect.as(undefined))
+      ).pipe(
         Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
       ),
       random
@@ -495,6 +501,7 @@ const make = Effect.gen(function* () {
         title: input.name,
         workspaceRoot,
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
+        ...(bot === undefined ? {} : { bot }),
       })
       .pipe(
         // Re-check ownership (deleted projects included) before removing the folder; interruption after commit can leave an owner.

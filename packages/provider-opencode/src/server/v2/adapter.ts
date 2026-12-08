@@ -40,6 +40,7 @@ import {
   type ModelSelection,
   type PlanId,
   type ProviderApprovalDecision,
+  includesT3Instructions,
   mcpServerVariableRecord,
   type ProviderInstanceId,
   type RunId,
@@ -4723,15 +4724,21 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         }
       }
       yield* prepareUserMcp(state, turnInput.threadId, directory, mcpSession);
+      // A bot's prompt arrives inside the runtime instructions; it can leave T3 Code's out.
+      const t3Instructions = includesT3Instructions(turnInput.runtimePolicy.systemPromptOverride);
       const instructions = [
         buildRuntimeInstructions({
           agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
           harness: "OpenCode",
           model: turnInput.modelSelection.model,
+          browserToolsAvailable: mcpAvailable && mcpSession?.browserToolsAvailable === true,
           runtimePolicy: turnInput.runtimePolicy,
         }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
-        mcpAvailable
+        t3OrchestrationSystemPrompt(
+          mcpAvailable && t3Instructions,
+          mcpSession?.capabilities?.has("device") === true,
+        ),
+        mcpAvailable && t3Instructions
           ? 'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId>"]` before you end your turn. Do not mark work you leave running, or PRs.'
           : undefined,
       ]

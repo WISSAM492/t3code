@@ -3,6 +3,7 @@ import { describe, it } from "vite-plus/test";
 
 import {
   buildCodexAdditionalContext,
+  buildCodexBotContext,
   CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
 } from "./CodexDeveloperInstructions.ts";
 
@@ -26,5 +27,33 @@ describe("buildCodexAdditionalContext", () => {
         }
       },
     );
+  });
+});
+
+describe("buildCodexBotContext", () => {
+  it("splits a long bot prompt into ordered entries under the cap without breaking a character", () => {
+    // Arabic letters are two bytes and the emoji four, so a byte split would land mid-character.
+    const text = "أجب بالعربية 🦊 ".repeat(600);
+    const context = buildCodexBotContext({ mode: "append", text });
+    const entries = Object.entries(context);
+    NodeAssert.ok(entries.length > 1);
+    for (const [, entry] of entries) {
+      NodeAssert.ok(
+        Buffer.byteLength(entry.value, "utf8") <= CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+      );
+      NodeAssert.equal(entry.kind, "application");
+    }
+    NodeAssert.deepEqual(
+      entries.map(([key]) => key),
+      entries.map((_, index) => `t3_code_bot_${String(index + 1).padStart(2, "0")}`),
+    );
+    NodeAssert.equal(
+      entries.map(([, entry]) => entry.value).join(""),
+      `<bot_instructions>\n${text.trim()}\n</bot_instructions>`,
+    );
+  });
+
+  it("adds nothing for an empty prompt", () => {
+    NodeAssert.deepEqual(buildCodexBotContext({ mode: "replace", text: "  " }), {});
   });
 });

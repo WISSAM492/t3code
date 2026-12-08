@@ -152,31 +152,24 @@ export const layerFromProjectStore: Layer.Layer<
           instance === undefined
             ? undefined
             : (yield* instance.snapshot.getSnapshot).supportedRuntimeModes;
-        const cwd =
-          input.thread.worktreePath ??
-          (yield* projects.get(input.thread.projectId).pipe(
-            Effect.mapError(
-              (cause) =>
-                new RuntimePolicyResolveError({
-                  projectId: input.thread.projectId,
-                  providerInstanceId: input.modelSelection.instanceId,
-                  cause,
-                }),
-            ),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new RuntimePolicyResolveError({
-                      projectId: input.thread.projectId,
-                      providerInstanceId: input.modelSelection.instanceId,
-                      cause: "Project not found.",
-                    }),
-                  ),
-                onSome: (project) => Effect.succeed(project.workspaceRoot),
-              }),
-            ),
-          ));
+        const resolveError = (cause: unknown) =>
+          new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            cause,
+          });
+        // A worktree thread never needed its project to start, so a failed read only loses the
+        // bot prompt, which coding threads never have.
+        const projectRead = yield* projects.get(input.thread.projectId).pipe(Effect.result);
+        if (projectRead._tag === "Failure" && input.thread.worktreePath === null) {
+          return yield* resolveError(projectRead.failure);
+        }
+        const project =
+          projectRead._tag === "Success" ? Option.getOrNull(projectRead.success) : null;
+        const cwd = input.thread.worktreePath ?? project?.workspaceRoot;
+        if (cwd === undefined) return yield* resolveError("Project not found.");
+        const isBot = project?.bot != null;
+        const systemPromptOverride = project?.bot?.systemPrompt;
         // The turn can still run in its own cwd, as a single-folder thread does.
         const workspace = yield* workspaceFolders
           .forThread({
@@ -196,6 +189,8 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(systemPromptOverride === undefined ? {} : { systemPromptOverride }),
+          ...(isBot ? { isBot: true } : {}),
         });
       }),
     });

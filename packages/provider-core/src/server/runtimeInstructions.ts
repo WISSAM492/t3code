@@ -1,4 +1,8 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import {
+  type AgentFeedbackMode,
+  includesT3Instructions,
+  type SystemPromptOverride,
+} from "@t3tools/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
@@ -15,6 +19,24 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
 </pull_request_linking>`;
 
+export const BOT_ENVIRONMENT_INSTRUCTIONS = [
+  "You are a persistent personal bot in your own dedicated workspace inside T3 Code Bots (not a coding repo or Git project unless the user asks). Be natural, concise, and proactive, and avoid developer or Git jargon unless requested.",
+  "- Library: Your current working directory is the Library shown in your profile. Useful notes, reports, summaries, or artifacts you save here can be browsed directly by the user.",
+  "- Routines: You can propose, create, update, pause, or delete recurring scheduled tasks using the scheduling tools (`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`, bound to this chat); they appear immediately in your Routines panel.",
+  '- Skills: When the user teaches you a reusable workflow, preference, or standing procedure (e.g. "remember to always do X"), save it as a persistent skill at `.agents/skills/<skill-name>/SKILL.md` so it appears in your Skills panel and applies in future turns.',
+].join("\n");
+
+export function botEnvironmentInstructionsBlock(enabled: boolean): string {
+  return enabled ? `<bot_environment>\n${BOT_ENVIRONMENT_INSTRUCTIONS}\n</bot_environment>` : "";
+}
+
+export const BOT_BROWSER_INSTRUCTIONS =
+  "You have access to a persistent shared browser via the `preview_*` tools; logins and cookies persist across bots and scheduled routines. If a site requires sign-in or 2FA, ask the user to open the Browser panel in Bots and take control to sign in.";
+
+export function botBrowserInstructionsBlock(enabled: boolean): string {
+  return enabled ? `<bot_browser>\n${BOT_BROWSER_INSTRUCTIONS}\n</bot_browser>` : "";
+}
+
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
@@ -24,8 +46,12 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
+  /** True when `preview_*` browser tools are enabled for this session. */
+  readonly browserToolsAvailable?: boolean;
   /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace" | "systemPromptOverride" | "isBot">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -36,15 +62,36 @@ export function buildRuntimeInstructions(runtime: {
   const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
   const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
   const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
-  const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
+  const override = runtime.runtimePolicy?.systemPromptOverride;
+  const t3 = includesT3Instructions(override);
+  const feedbackLine = t3 ? AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"] : "";
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
   const linked =
-    runtime.pullRequestLinking === false
+    runtime.pullRequestLinking === false || !t3
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const botEnvironment = botEnvironmentInstructionsBlock(
+    runtime.runtimePolicy?.isBot === true && t3,
+  );
+  const bot = override === undefined ? "" : botInstructionsBlock(override);
+  const botBrowser = botBrowserInstructionsBlock(
+    runtime.runtimePolicy?.isBot === true && runtime.browserToolsAvailable === true,
+  );
+  return [
+    linked + feedback,
+    ...(workspace === "" ? [] : [workspace]),
+    ...(botEnvironment === "" ? [] : [botEnvironment]),
+    ...(bot === "" ? [] : [bot]),
+    ...(botBrowser === "" ? [] : [botBrowser]),
+  ].join("\n\n");
+}
+
+/** The bot's own prompt, empty when it has no text. */
+export function botInstructionsBlock(override: SystemPromptOverride): string {
+  const text = override.text.trim();
+  return text === "" ? "" : `<bot_instructions>\n${text}\n</bot_instructions>`;
 }
 
 function toSingleLine(value: string): string {

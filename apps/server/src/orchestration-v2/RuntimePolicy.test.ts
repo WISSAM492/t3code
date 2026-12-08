@@ -4,6 +4,7 @@ import {
   type ManagedPolicySummary,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type ProjectBot,
   ProjectId,
   ProviderInstanceId,
   type RuntimeMode,
@@ -99,6 +100,7 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  bot: ProjectBot | null = null,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(ServerSettings.layerTest({}, policy)),
@@ -129,6 +131,7 @@ const layerWithPolicy = (
             trackedFolders: [],
             pinnedAt: null,
             archivedAt: null,
+            bot,
             createdAt: "2026-06-21T00:00:00.000Z",
             updatedAt: "2026-06-21T00:00:00.000Z",
             deletedAt: null,
@@ -183,6 +186,42 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "auto"), "auto");
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
+    }),
+  );
+});
+
+const botPrompt = { mode: "replace", text: "You are a study helper." } as const;
+
+it.layer(layerTest)("RuntimePolicyV2 for a coding project", (it) => {
+  it.effect("carries no system prompt override", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const resolved = yield* policy.resolve({
+        thread: makeThread({ now: yield* DateTime.now, worktreePath: null }),
+        modelSelection,
+      });
+      assert.equal(resolved.systemPromptOverride, undefined);
+    }),
+  );
+});
+
+it.layer(
+  layerWithPolicy(undefined, layerWorkspaceFoldersTest, {
+    avatar: { shape: "star", color: "red" },
+    systemPrompt: botPrompt,
+  }),
+)("RuntimePolicyV2 for a bot", (it) => {
+  it.effect("carries the bot's prompt from the project, in its worktrees too", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const now = yield* DateTime.now;
+      for (const worktreePath of [null, "/worktrees/bot"]) {
+        const resolved = yield* policy.resolve({
+          thread: makeThread({ now, worktreePath }),
+          modelSelection,
+        });
+        assert.deepStrictEqual(resolved.systemPromptOverride, botPrompt);
+      }
     }),
   );
 });

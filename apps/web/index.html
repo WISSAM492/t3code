@@ -7,6 +7,9 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#000000" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="T3 Code" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -390,6 +393,21 @@
           document.documentElement.style.backgroundColor = fallbackColor;
           setThemeColor(fallbackColor);
         }
+        if (window.location.pathname === "/bots" || window.location.pathname.startsWith("/bots/")) {
+          const botsBg = document.documentElement.classList.contains("dark")
+            ? "#101011"
+            : "#f6f6f5";
+          document.documentElement.style.backgroundColor = botsBg;
+          document.documentElement.style.setProperty("--boot-background", botsBg);
+          setThemeColor(botsBg);
+          document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/bots.webmanifest");
+          document
+            .querySelector('link[rel="apple-touch-icon"]')
+            ?.setAttribute("href", "/bots-apple-touch-icon.png");
+          document
+            .querySelector('meta[name="apple-mobile-web-app-title"]')
+            ?.setAttribute("content", "Bots");
+        }
       })();
     </script>
     <style>
@@ -687,7 +705,13 @@
       // Desktop's preload injects branding before page scripts. Titling before the <title> below
       // parses keeps Electron from reporting the web build's channel to the window first.
       const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
-      if (desktopDisplayName) document.title = desktopDisplayName;
+      const isBotsRoute =
+        window.location.pathname === "/bots" || window.location.pathname.startsWith("/bots/");
+      if (isBotsRoute) {
+        document.title = "Bots";
+      } else if (desktopDisplayName) {
+        document.title = desktopDisplayName;
+      }
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
     <title>T3 Code</title>
@@ -702,6 +726,13 @@
       </div>
     </div>
     <script>
+      if (window.location.pathname === "/bots" || window.location.pathname.startsWith("/bots/")) {
+        const bootLogo = document.getElementById("boot-shell-logo");
+        if (bootLogo) {
+          bootLogo.setAttribute("src", "/bots-apple-touch-icon.png");
+          bootLogo.setAttribute("alt", "Bots");
+        }
+      }
       const migrationLabel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
       if (readMigrationProgress && migrationLabel) {

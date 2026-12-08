@@ -240,6 +240,7 @@ import {
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { includesT3Instructions } from "@t3tools/contracts";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -2699,6 +2700,9 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"];
+  /** A bot's prompt: `replace` swaps out Claude Code's own system prompt. */
+  readonly systemPromptOverride?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["systemPromptOverride"];
+  readonly isBot?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["isBot"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -2706,6 +2710,8 @@ export function makeClaudeQueryOptions(input: {
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
+  /** The thread's T3 MCP session holds the `preview` capability. */
+  readonly browserToolsAvailable?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
@@ -2812,6 +2818,30 @@ export function makeClaudeQueryOptions(input: {
         } as ClaudeSdkSettings);
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const override = input.systemPromptOverride;
+  const t3Instructions = includesT3Instructions(override);
+  const systemPromptText = [
+    buildRuntimeInstructions({
+      harness: "Claude Code",
+      agentFeedback,
+      browserToolsAvailable:
+        input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined &&
+        input.browserToolsAvailable === true,
+      runtimePolicy: {
+        cwd: input.cwd,
+        workspace: input.workspace,
+        ...(override === undefined ? {} : { systemPromptOverride: override }),
+        ...(input.isBot === true ? { isBot: true } : {}),
+      },
+    }) +
+      (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined || !t3Instructions
+        ? ""
+        : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+          CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
+          CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+          (deviceInstructions ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n` : "")),
+    ...launchAppendSystemPrompt,
+  ].join("\n\n");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -2861,26 +2891,10 @@ export function makeClaudeQueryOptions(input: {
       : {}),
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
-    systemPrompt: {
-      type: "preset" as const,
-      preset: "claude_code" as const,
-      append: [
-        buildRuntimeInstructions({
-          harness: "Claude Code",
-          agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-        }) +
-          (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
-            ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
-              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
-              (deviceInstructions
-                ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
-        ...launchAppendSystemPrompt,
-      ].join("\n\n"),
-    },
+    systemPrompt:
+      override?.mode === "replace"
+        ? systemPromptText
+        : { type: "preset" as const, preset: "claude_code" as const, append: systemPromptText },
     ...(deviceInstructions || input.onStop !== undefined
       ? {
           hooks: {
@@ -15002,6 +15016,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            ...(turnInput.runtimePolicy.systemPromptOverride === undefined
+              ? {}
+              : { systemPromptOverride: turnInput.runtimePolicy.systemPromptOverride }),
+            ...(turnInput.runtimePolicy.isBot === true ? { isBot: true } : {}),
             attachmentsDir,
             settings: adapterOptions.settings,
             // Delegated threads have no one typing, so they never ask for suggestions.
@@ -15023,6 +15041,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
+            browserToolsAvailable: mcpSession?.browserToolsAvailable === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined

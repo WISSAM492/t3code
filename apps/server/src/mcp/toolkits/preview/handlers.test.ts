@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   PreviewTabId,
   ProviderInstanceId,
+  SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   ThreadId,
   type PreviewAutomationRequest,
 } from "@t3tools/contracts";
@@ -103,6 +104,90 @@ it.effect("preview_open navigates the opened tab to a dev server in one tool cal
     expect(requests[1]?.tabId).toBe(tabId);
     expect(requests[1]?.tabIdExplicit).toBe(true);
   }).pipe(withPreviewScope),
+);
+
+it.effect(
+  "preview_open forces ServerBrowser host for bot threads even when a desktop host is connected",
+  () =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+      const desktopConnected = yield* Deferred.make<void>();
+      const serverConnected = yield* Deferred.make<void>();
+      const desktopRequests: PreviewAutomationRequest[] = [];
+      const serverRequests: PreviewAutomationRequest[] = [];
+      const status = {
+        available: true,
+        visible: false,
+        tabId: PreviewTabId.make("server-tab"),
+        url: "https://example.com/",
+        title: "Example",
+        loading: false,
+      };
+      const desktopEvents = yield* broker.connect({
+        clientId: "desktop-client-1",
+        environmentId: scope.environmentId,
+      });
+      yield* Stream.runForEach(desktopEvents, (event) => {
+        if (event.type === "connected") return Deferred.succeed(desktopConnected, undefined);
+        desktopRequests.push(event.request);
+        return broker.respond({
+          clientId: "desktop-client-1",
+          connectionId: event.connectionId,
+          requestId: event.request.requestId,
+          ok: true,
+          result: status,
+        });
+      }).pipe(Effect.forkScoped);
+      const serverEvents = yield* broker.connect(
+        {
+          clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+          environmentId: scope.environmentId,
+        },
+        { preferred: true },
+      );
+      yield* Stream.runForEach(serverEvents, (event) => {
+        if (event.type === "connected") return Deferred.succeed(serverConnected, undefined);
+        serverRequests.push(event.request);
+        return broker.respond({
+          clientId: SERVER_BROWSER_AUTOMATION_CLIENT_ID,
+          connectionId: event.connectionId,
+          requestId: event.request.requestId,
+          ok: true,
+          result: status,
+        });
+      }).pipe(Effect.forkScoped);
+      yield* Deferred.await(desktopConnected);
+      yield* Deferred.await(serverConnected);
+      const toolkit = yield* PreviewStandardToolkit.pipe(
+        Effect.provide(McpToolAccess.HandlersLayer.layer(layerStandard)),
+      );
+      const results = yield* toolkit
+        .handle("preview_open", { url: "https://example.com", open: false })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(results.at(-1)?.result).toEqual(status);
+      expect(desktopRequests).toHaveLength(0);
+      expect(serverRequests).toHaveLength(1);
+    }).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment-1"),
+        requestNamespace: "provider-session-bot",
+        thread: {
+          threadId: ThreadId.make("thread-bot-1"),
+          providerSessionId: "provider-session-bot",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          bot: true,
+        },
+        client: undefined,
+        capabilities: new Set(["preview"] as const),
+        issuedAt: 1,
+      }),
+      Effect.provide(
+        Layer.mergeAll(PreviewAutomationBroker.layer, liveThreadsLayer).pipe(
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
 );
 
 describe("claimPreviewRecording", () => {

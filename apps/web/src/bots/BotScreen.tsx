@@ -120,7 +120,7 @@ export function BotScreen({
             }
           }}
           className={cn(
-            "bots-drawer shrink-0 overflow-hidden bg-bots-panel [--bots-bg:var(--bots-panel)]",
+            "bots-drawer shrink-0 overflow-hidden border-s border-bots-divider bg-bots-bg",
             profileOpen ? "w-95 opacity-100" : "pointer-events-none w-0 opacity-0",
           )}
         >

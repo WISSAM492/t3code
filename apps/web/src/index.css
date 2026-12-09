@@ -1874,6 +1874,10 @@ body {
   padding-right: var(--desktop-window-right-resize-inset);
 }
 
+#root:has(.bots-shell) {
+  padding-top: 0;
+}
+
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
 }
@@ -2840,4 +2844,1074 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* Bots mode (/bots). Its palette lives on .bots-shell, so nothing here reaches the coding UI.
+   --bot-* values are set inline per bot; the rest follow the app's light or dark theme. */
+@theme inline {
+  --color-bots-bg: var(--bots-bg);
+  --color-bots-panel: var(--bots-panel);
+  --color-bots-surface: var(--bots-surface);
+  --color-bots-surface-elevated: var(--bots-surface-elevated);
+  --color-bots-surface-hover: var(--bots-surface-hover);
+  --color-bots-border: var(--bots-border);
+  --color-bots-divider: var(--bots-divider);
+  --color-bots-switch-off: var(--bots-switch-off);
+  --color-bots-text: var(--bots-text);
+  --color-bots-muted: var(--bots-muted);
+  --color-bots-faint: var(--bots-faint);
+  --color-bots-unread: var(--bots-unread);
+  --color-bot-accent: var(--bot-accent);
+  --color-bot-fill: var(--bot-accent-fill);
+  --color-bot-on-fill: var(--bot-accent-on-fill);
+  --color-bot-bubble: var(--bot-bubble);
+  --color-bot-bubble-foreground: var(--bot-bubble-foreground);
+}
+
+@utility bots-shell {
+  --bots-bg: #f6f6f5;
+  --bots-panel: #f0f0ee;
+  --bots-surface: #ffffff;
+  --bots-surface-elevated: #eaeae8;
+  --bots-surface-hover: #e7e7e4;
+  --bots-border: rgb(0 0 0 / 0.06);
+  --bots-divider: rgb(0 0 0 / 0.07);
+  --bots-switch-off: #d4d4d8;
+  --bots-text: #171717;
+  --bots-muted: #6e6e73;
+  --bots-faint: #a1a1a6;
+  --bots-glass: rgb(255 255 255 / 0.96);
+  --bots-glass-border: rgb(0 0 0 / 0.06);
+  --bots-glass-highlight: rgb(255 255 255 / 0.8);
+  --bots-glass-pressed: rgb(212 212 209 / 0.98);
+  /* The profile sheet shares the canvas: iOS paints the status bar one solid colour, so a
+     lighter sheet would show a band above it that cannot follow the open and close motion. */
+  --bots-sheet: #f6f6f5;
+  --bots-sheet-surface: #ffffff;
+  --bots-glass-shadow: 0 1px 4px rgb(0 0 0 / 0.05);
+  --bots-bubble-shadow: 0 1px 2px rgb(0 0 0 / 0.025);
+  --bots-white-bot-fill: #171717;
+  --bots-white-bot-eye: #f6f6f5;
+  --bots-colored-bot-eye: #121214;
+  --bots-unread: #3d7bfa;
+  --bots-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --bots-ease-press: cubic-bezier(0.32, 0.72, 0, 1);
+  --bots-ease-bounce: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --bots-dur-fast: 150ms;
+  --bots-dur-med: 210ms;
+  --bots-dur-drawer: 220ms;
+  /* Shared T3 controls inside /bots inherit the matte Bots palette. */
+  --background: var(--bots-bg);
+  --foreground: var(--bots-text);
+  --card: var(--bots-surface);
+  --card-foreground: var(--bots-text);
+  --popover: var(--bots-surface);
+  --popover-foreground: var(--bots-text);
+  --muted: var(--bots-surface-elevated);
+  --muted-foreground: var(--bots-muted);
+  --secondary: var(--bots-surface-elevated);
+  --secondary-foreground: var(--bots-text);
+  --border: var(--bots-divider);
+  --input: var(--bots-divider);
+  --primary: var(--bot-accent);
+  --primary-foreground: var(--bot-accent-on-fill);
+  color-scheme: light;
+  background: var(--bots-bg);
+  color: var(--bots-text);
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", "IBM Plex Sans Arabic",
+    system-ui, sans-serif;
+  font-family: var(--font-sans);
+
+  /* Matte dark charcoal canvas matching Grok Bot, so mascots and glass pills stand out cleanly. */
+  @variant dark {
+    --bots-bg: #141414;
+    --bots-panel: #0e0e0e;
+    --bots-surface: #232325;
+    --bots-surface-elevated: #3d3d40;
+    --bots-surface-hover: #48484c;
+    --bots-border: rgb(255 255 255 / 0.08);
+    --bots-divider: rgb(255 255 255 / 0.08);
+    --bots-switch-off: #39393d;
+    --bots-text: #f5f5f7;
+    --bots-muted: #9a9aa0;
+    --bots-faint: #636368;
+    --bots-glass: rgb(52 52 53 / 0.96);
+    --bots-glass-pressed: rgb(121 121 121 / 0.98);
+    --bots-sheet: #141414;
+    --bots-sheet-surface: #232325;
+    --bots-glass-border: rgb(255 255 255 / 0.11);
+    --bots-glass-highlight: rgb(255 255 255 / 0.14);
+    --bots-glass-shadow: 0 2px 10px rgb(0 0 0 / 0.24);
+    --bots-bubble-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    --bots-white-bot-fill: #f6f6f5;
+    --bots-white-bot-eye: #141414;
+    color-scheme: dark;
+  }
+
+  /* Per-paragraph plaintext bidi keeps Arabic punctuation on the logical edge in mixed text. */
+  & .bots-prose {
+    font-size: 0.9375rem;
+    line-height: 1.65;
+    unicode-bidi: plaintext;
+  }
+
+  & .chat-markdown {
+    font-size: 0.9375rem;
+    line-height: 1.65;
+  }
+
+  & .chat-markdown :is(p, li, h1, h2, h3, h4, h5, h6, blockquote, ul, ol) {
+    unicode-bidi: plaintext;
+  }
+
+  & .chat-markdown .chat-markdown-codeblock {
+    direction: ltr;
+    text-align: left;
+  }
+}
+
+/* Floating chrome: header, composer, back and unread pills. No backdrop-filter: on iOS a small
+   blurred element with rounded corners bleeds a halo around itself. */
+@utility bots-glass {
+  --bots-press-scale: 1.07;
+  background: var(--bots-glass);
+  border: 1px solid var(--bots-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--bots-glass-highlight),
+    var(--bots-glass-shadow);
+
+  &:is(button, a):active:not(:disabled),
+  :is(button, a):active:not(:disabled) > & {
+    background: var(--bots-glass-pressed);
+  }
+}
+
+/* Standalone z-10 eased opacity scrims behind z-20 floating chrome.
+   Avoids backdrop-filter + mask-image, which on iOS WebKit blurs overlapping header buttons
+   and bleeds out-of-bounds pixels into the status bar and keyboard edges. */
+@utility bots-scrim-top {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    var(--bots-bg) 0%,
+    color-mix(in srgb, var(--bots-bg) 98%, transparent) 28%,
+    color-mix(in srgb, var(--bots-bg) 88%, transparent) 52%,
+    color-mix(in srgb, var(--bots-bg) 62%, transparent) 72%,
+    color-mix(in srgb, var(--bots-bg) 26%, transparent) 88%,
+    transparent 100%
+  );
+}
+
+@utility bots-scrim-bottom {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 10;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--bots-bg) 0%,
+    color-mix(in srgb, var(--bots-bg) 98%, transparent) 30%,
+    color-mix(in srgb, var(--bots-bg) 88%, transparent) 54%,
+    color-mix(in srgb, var(--bots-bg) 60%, transparent) 74%,
+    color-mix(in srgb, var(--bots-bg) 24%, transparent) 89%,
+    transparent 100%
+  );
+}
+
+/* The phone profile sits on a lifted sheet, a step lighter than the chat canvas. */
+@utility bots-sheet {
+  --bots-bg: var(--bots-sheet);
+  --bots-surface: var(--bots-sheet-surface);
+  background: var(--bots-bg);
+}
+
+/* Promotes floating chrome to its own compositor layer strictly above the z-10 scrims on iOS WebKit. */
+@utility bots-chrome-layer {
+  transform: translateZ(0);
+}
+
+@utility bots-pill {
+  border-radius: 9999px;
+  transition:
+    transform var(--bots-dur-fast) var(--bots-ease-press),
+    background-color var(--bots-dur-fast) ease,
+    color var(--bots-dur-fast) ease;
+
+  &:hover {
+    background: var(--bots-surface-hover);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+}
+
+@utility bots-press {
+  transition:
+    transform 260ms var(--bots-ease-bounce),
+    opacity var(--bots-dur-fast) ease,
+    background-color var(--bots-dur-fast) ease;
+
+  &:active:not(:disabled) {
+    transform: scale(var(--bots-press-scale, 0.96));
+    transition-duration: 120ms;
+  }
+}
+
+@utility bots-bubble {
+  background: var(--bots-surface);
+  border-radius: 22px;
+  box-shadow: var(--bots-bubble-shadow);
+}
+
+@utility bots-group {
+  background: var(--bots-surface);
+  border-radius: 18px;
+  box-shadow: var(--bots-bubble-shadow);
+  overflow: hidden;
+}
+
+@utility bots-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 16px;
+  text-align: start;
+  transition:
+    transform var(--bots-dur-fast) var(--bots-ease-press),
+    background-color var(--bots-dur-fast) ease;
+
+  &:is(button):hover {
+    background: var(--bots-surface-hover);
+  }
+
+  &:is(button):active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  & + .bots-row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    inset-inline-start: 16px;
+    inset-inline-end: 0;
+    height: 1px;
+    background: var(--bots-divider);
+    pointer-events: none;
+  }
+
+  & + .bots-row:has([data-bots-row-icon])::before {
+    inset-inline-start: 54px;
+  }
+}
+
+@utility bots-field {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--bots-border);
+  border-radius: 14px;
+  background: var(--bots-bg);
+  color: var(--bots-text);
+  outline: none;
+
+  &:focus {
+    border-color: var(--bot-accent);
+  }
+
+  &::placeholder {
+    color: var(--bots-muted);
+  }
+}
+
+@utility bots-input {
+  background: transparent;
+  color: var(--bots-text);
+  outline: none;
+
+  &::placeholder {
+    color: var(--bots-muted);
+  }
+}
+
+@utility bots-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bots-surface-hover) transparent;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+
+  /* Touch screens scroll by flicking; a rail only crowds the bubbles at the edge. */
+  @media (pointer: coarse) {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+}
+
+/* Phones behave like an app, not a page: no text selection or long-press callouts on the chrome,
+   no tap flash, and no pinch or double-tap zoom (see botsNativeFeel.ts). Fields and opened
+   documents stay selectable; message text is copied from its long-press menu. */
+@utility bots-native-touch {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-x pan-y;
+
+  &
+    :is(
+      input,
+      textarea,
+      [contenteditable="true"],
+      [data-bots-selectable],
+      [data-bots-selectable] *
+    ) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+/* Long-press message menu (BotMessageMenu): a full-screen blur is safe; the iOS halo only
+   bleeds around small blurred elements. */
+@keyframes bots-menu-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes bots-menu-lift {
+  from {
+    transform: translate3d(0, var(--bots-lift-from, 0px), 0) scale(1);
+  }
+}
+
+@keyframes bots-menu-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+@utility bots-menu-backdrop {
+  background: rgb(0 0 0 / 0.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+@utility bots-menu-lift {
+  transform: scale(1.03);
+  filter: drop-shadow(0 14px 32px rgb(0 0 0 / 0.38));
+}
+
+@utility bots-menu-lift-clipped {
+  -webkit-mask-image: linear-gradient(to bottom, black 78%, transparent);
+  mask-image: linear-gradient(to bottom, black 78%, transparent);
+}
+
+@utility bots-menu-in {
+  & .bots-menu-backdrop {
+    animation: bots-menu-fade 200ms ease-out both;
+  }
+
+  & .bots-menu-lift {
+    animation: bots-menu-lift 340ms var(--bots-ease-bounce) both;
+  }
+
+  & .bots-menu-pop {
+    animation: bots-menu-pop 280ms 60ms var(--bots-ease-bounce) both;
+  }
+}
+
+@utility bots-menu-out {
+  animation: bots-menu-fade 160ms ease-in reverse both;
+}
+
+@utility bots-menu-item {
+  display: flex;
+  height: 48px;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 16px;
+  font-size: 15px;
+  color: var(--bots-text);
+  transition: background-color var(--bots-dur-fast) ease;
+
+  &:active {
+    background: var(--bots-surface-hover);
+  }
+
+  & + & {
+    border-top: 1px solid var(--bots-divider);
+  }
+}
+
+@keyframes bots-pull-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* Pull-to-refresh spinner (useBotsPullToRefresh); it only spins while a refresh runs. */
+@utility bots-pull-indicator {
+  position: absolute;
+  top: -46px;
+  left: 50%;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  translate: -50% 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--bots-muted);
+  opacity: 0;
+  pointer-events: none;
+
+  & svg {
+    rotate: var(--bots-pull-turn, 0deg);
+    transition:
+      scale var(--bots-dur-fast) var(--bots-ease-bounce),
+      color var(--bots-dur-fast) ease;
+  }
+
+  &[data-armed] svg {
+    scale: 1.15;
+    color: var(--bots-text);
+  }
+
+  &[data-refreshing] svg {
+    animation: bots-pull-spin 700ms linear infinite;
+  }
+}
+
+/* Provider errors and system alerts in a bot chat (BotNoticeRow), tinted by severity. */
+@utility bots-notice {
+  --bots-notice-tone: var(--bots-muted);
+  border: 1px solid color-mix(in srgb, var(--bots-notice-tone) 28%, transparent);
+  background: color-mix(in srgb, var(--bots-notice-tone) 10%, var(--bots-surface));
+
+  &[data-tone="error"] {
+    --bots-notice-tone: #ef4444;
+  }
+
+  &[data-tone="warning"] {
+    --bots-notice-tone: #f59e0b;
+  }
+
+  & .bots-notice-icon,
+  & .bots-notice-title {
+    color: color-mix(in srgb, var(--bots-notice-tone) 80%, var(--bots-text));
+  }
+}
+
+/* Phone chat swipes (useBotsMessageSwipes): a message's time waits past the right edge, and
+   the reply icon waits behind the message until a drag reveals it. */
+@utility bots-swipe-time {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 24px);
+  translate: 0 -50%;
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--bots-faint);
+  pointer-events: none;
+}
+
+@utility bots-swipe-reply {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  translate: 0 -50%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--bots-surface-elevated);
+  color: var(--bots-muted);
+  opacity: 0;
+  scale: 0.7;
+  pointer-events: none;
+  transition:
+    scale 200ms var(--bots-ease-bounce),
+    color var(--bots-dur-fast) ease;
+
+  &[data-armed] {
+    scale: 1;
+    color: var(--bots-text);
+  }
+}
+
+/* The list under a bot's screen paints only while a back swipe reveals it. */
+@utility bots-stack-under {
+  &[data-covered]:not([data-revealed]) {
+    visibility: hidden;
+  }
+}
+
+@utility bots-stack-screen {
+  &[data-swiping] {
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+}
+
+/* Phones: the shell is the visual viewport (see useBotsVisualViewport), not the page. */
+@utility bots-viewport-lock {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  height: var(--bots-vvh, 100dvh);
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* iOS reports the keyboard's final height as it starts to slide; this rides along with it. */
+  transition: height 250ms cubic-bezier(0.38, 0.7, 0.125, 1);
+}
+
+html:has(.bots-shell),
+html:has(.bots-shell) body,
+html[data-bots-viewport-lock],
+html[data-bots-viewport-lock] body {
+  background-color: #f6f6f5;
+  background-image: none;
+
+  @variant dark {
+    background-color: #141414;
+  }
+}
+
+html[data-bots-viewport-lock],
+html[data-bots-viewport-lock] body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* iOS 26 home-screen apps blur the top edge unless a fixed, opaque, full-width box sits there
+   (WebKit samples its background-color; background-clip:text keeps it invisible). Needs the
+   status bar style "default": with "black-translucent" WebKit draws the blur regardless. */
+@utility bots-ios-edge-fix {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 11px;
+  z-index: 2147483647;
+  pointer-events: none;
+  background-color: #f6f6f5;
+  -webkit-background-clip: text;
+  background-clip: text;
+
+  @variant dark {
+    background-color: #141414;
+  }
+}
+
+/* Chrome sits below the status bar or notch, and at least 12px from the top. */
+@utility bots-safe-top {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+
+/* Above the home indicator at rest; with the keyboard up the indicator is hidden behind it. */
+@utility bots-safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+
+  [data-keyboard-open] & {
+    padding-bottom: 8px;
+  }
+}
+
+/* Scrim heights sized to sit smoothly behind floating headers and footers. */
+@utility bots-scrim-top-chat-compact {
+  height: calc(max(env(safe-area-inset-top, 0px), 12px) + 124px);
+}
+
+@utility bots-scrim-top-chat {
+  height: 92px;
+}
+
+@utility bots-scrim-top-list-compact {
+  height: calc(max(env(safe-area-inset-top, 0px), 12px) + 74px);
+}
+
+@utility bots-scrim-top-list {
+  height: 76px;
+}
+
+@utility bots-scrim-bottom-chat {
+  height: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 136px);
+
+  [data-keyboard-open] & {
+    height: 144px;
+  }
+}
+
+@utility bots-scrim-bottom-list-compact {
+  height: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 84px);
+
+  [data-keyboard-open] & {
+    height: 92px;
+  }
+}
+
+@utility bots-scrim-bottom-list {
+  height: 82px;
+}
+
+/* The phone list clears its top bar and search pill, below the notch and above the indicator. */
+@utility bots-list-inset-compact {
+  padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 54px);
+  padding-bottom: calc(max(env(safe-area-inset-bottom, 0px), 12px) + 88px);
+}
+
+/* The Main Bot floats on the canvas; hover and the open bot get a soft glow, not a box. */
+@utility bots-hero-glow {
+  background: transparent;
+  transition: background-color var(--bots-dur-fast) ease;
+
+  &:hover,
+  &[data-active] {
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--bots-text) 9%, transparent),
+      transparent
+    );
+  }
+}
+
+/* The phone chat's first message clears the floating header below the notch. */
+@utility bots-timeline-top-compact {
+  padding-top: calc(max(env(safe-area-inset-top, 0px), 12px) + 96px);
+}
+
+@utility bots-main-badge {
+  background: #f5a524;
+  color: #ffffff;
+  box-shadow: 0 0 0 3.5px var(--bots-bg);
+}
+
+@keyframes bots-mascot-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+@keyframes bots-mascot-think {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  35% {
+    transform: translate3d(0, -2px, 0) rotate(-3deg) scale(1.025);
+  }
+  70% {
+    transform: translate3d(0, -0.5px, 0) rotate(2deg) scale(1.01);
+  }
+}
+
+@keyframes bots-msg-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 9px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bots-thinking-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.3;
+    transform: translate3d(0, 0, 0) scale(0.86);
+  }
+  40% {
+    opacity: 1;
+    transform: translate3d(0, -2.5px, 0) scale(1);
+  }
+}
+
+@keyframes bots-jump-nudge {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes bots-react-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.58);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bots-msg-flash {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--bot-accent) 65%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes bots-icon-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bots-panel-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bots-panel-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bots-screen-in {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@utility bots-mascot-interactive {
+  transition: transform var(--bots-dur-med) var(--bots-ease-spring);
+
+  &:hover {
+    transform: scale(1.045, 0.965);
+  }
+
+  &:active {
+    transform: scale(0.94, 1.05);
+  }
+}
+
+@utility bots-mascot-float {
+  animation: bots-mascot-float 5.4s ease-in-out infinite;
+}
+
+@utility bots-mascot-thinking {
+  animation: bots-mascot-think 1.9s ease-in-out infinite;
+}
+
+@utility bots-msg-in {
+  animation: bots-msg-enter var(--bots-dur-med) var(--bots-ease-spring) both;
+}
+
+@utility bots-thinking-dot {
+  animation: bots-thinking-dot 1.25s var(--bots-ease-spring) infinite;
+
+  &:nth-child(2) {
+    animation-delay: 140ms;
+  }
+
+  &:nth-child(3) {
+    animation-delay: 280ms;
+  }
+}
+
+@utility bots-jump-nudge {
+  animation: bots-jump-nudge 260ms var(--bots-ease-spring);
+}
+
+@utility bots-icon-pop {
+  animation: bots-icon-pop var(--bots-dur-fast) var(--bots-ease-spring) both;
+}
+
+@utility bots-panel-forward {
+  animation: bots-panel-forward 180ms var(--bots-ease-spring) both;
+}
+
+@utility bots-panel-back {
+  animation: bots-panel-back 180ms var(--bots-ease-spring) both;
+}
+
+@utility bots-screen-in {
+  animation: bots-screen-in 200ms var(--bots-ease-spring) both;
+}
+
+@utility bots-rail-transition {
+  transition: width var(--bots-dur-drawer) var(--bots-ease-spring);
+
+  /* The drag edge sets the width directly while it moves. */
+  &[data-resizing] {
+    transition: none;
+  }
+}
+
+/* The sidebar's drag edge: a hairline that shows on hover, focus, and while dragging. */
+@utility bots-rail-handle {
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    width: 1px;
+    background: var(--bots-divider);
+    opacity: 0;
+    transition: opacity var(--bots-dur-fast) ease;
+  }
+
+  &:hover::after,
+  &:focus-visible::after,
+  &:active::after {
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+}
+
+@utility bots-rail-popover {
+  transition:
+    transform var(--bots-dur-fast) var(--bots-ease-spring),
+    opacity var(--bots-dur-fast) ease;
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    transform: translate3d(-5px, 0, 0) scale(0.97);
+  }
+}
+
+@utility bots-drawer {
+  transition:
+    width var(--bots-dur-drawer) var(--bots-ease-spring),
+    opacity var(--bots-dur-med) ease;
+
+  &[data-open] {
+    @starting-style {
+      width: 0;
+      opacity: 0;
+    }
+  }
+}
+
+@utility bots-drawer-inner {
+  transition: transform var(--bots-dur-drawer) var(--bots-ease-spring);
+
+  .bots-drawer[data-open] & {
+    @starting-style {
+      transform: translate3d(16px, 0, 0);
+    }
+  }
+}
+
+@utility bots-switch-thumb {
+  transition:
+    transform 220ms var(--bots-ease-spring),
+    width var(--bots-dur-fast) var(--bots-ease-press);
+
+  [data-slot="bot-switch"]:active:not([data-disabled]) & {
+    width: 32px;
+  }
+
+  [data-slot="bot-switch"][data-checked]:active:not([data-disabled]) & {
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+@utility bots-textarea-smooth {
+  transition: height 120ms var(--bots-ease-spring);
+}
+
+@utility bots-jump-pill {
+  transition:
+    transform var(--bots-dur-med) var(--bots-ease-spring),
+    opacity var(--bots-dur-fast) ease;
+}
+
+@utility bots-react-pop {
+  animation: bots-react-pop 220ms var(--bots-ease-spring) both;
+}
+
+@utility bots-popover-pop {
+  transition:
+    transform var(--bots-dur-fast) var(--bots-ease-spring),
+    opacity var(--bots-dur-fast) ease;
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.94);
+  }
+}
+
+@utility bots-msg-flash {
+  animation: bots-msg-flash 900ms ease-out;
+}
+
+@utility bots-backdrop {
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+@utility bots-browser-sheet {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+
+@keyframes bots-activity-fade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@utility bots-control-active {
+  background: color-mix(in srgb, var(--bot-accent) 18%, var(--bots-surface-elevated));
+  color: var(--bots-text);
+}
+
+@utility bots-activity-fade {
+  animation: bots-activity-fade 160ms var(--bots-ease-spring) both;
+}
+
+@utility bots-composer-drag {
+  box-shadow:
+    inset 0 0 0 1.5px var(--bot-accent),
+    0 4px 16px rgba(0, 0, 0, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bots-shell *,
+  .bots-shell *::before,
+  .bots-shell *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Phone screen motion (see botsTransition.ts): pushes slide the whole screen like a native
+   navigation stack. */
+@keyframes bots-vt-slide-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes bots-vt-slide-to-end {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes bots-vt-recede {
+  to {
+    transform: translateX(-28%);
+    opacity: 0.55;
+  }
+}
+
+@keyframes bots-vt-return {
+  from {
+    transform: translateX(-28%);
+    opacity: 0.55;
+  }
+}
+
+@keyframes bots-vt-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+}
+
+html:active-view-transition-type(bots-push, bots-pop) {
+  &::view-transition-old(root),
+  &::view-transition-new(root) {
+    mix-blend-mode: normal;
+    animation-fill-mode: both;
+    animation-duration: 440ms;
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+html:active-view-transition-type(bots-push) {
+  &::view-transition-old(root) {
+    animation-name: bots-vt-recede;
+  }
+
+  &::view-transition-new(root) {
+    animation-name: bots-vt-slide-from-end;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+}
+
+html:active-view-transition-type(bots-pop) {
+  &::view-transition-old(root) {
+    z-index: 1;
+    animation-name: bots-vt-slide-to-end;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.32);
+  }
+
+  &::view-transition-new(root) {
+    animation-name: bots-vt-return;
+  }
+}
+
+/* The phone profile's close button dissolves in over the chat's back button. */
+[data-bots-motion="profile-sheet"] [data-bots-motion="profile-close"] {
+  animation: bots-vt-blur-in 220ms 90ms ease-out both;
 }

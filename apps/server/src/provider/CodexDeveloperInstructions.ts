@@ -1,6 +1,9 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode, SystemPromptOverride } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  botInstructionsBlock,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -59,4 +62,35 @@ export function buildCodexAdditionalContext(
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
+}
+
+const utf8 = new TextEncoder();
+
+/** A bot's prompt as numbered entries, each under Codex's per-entry cap. */
+export function buildCodexBotContext(
+  override: SystemPromptOverride,
+): Record<string, V2TurnStartParams__AdditionalContextEntry> {
+  const block = botInstructionsBlock(override);
+  if (block === "") return {};
+  const chunks: Array<string> = [];
+  let current = "";
+  let currentBytes = 0;
+  // Split on code points so a multi-byte character (Arabic, emoji) never breaks across entries.
+  for (const char of block) {
+    const bytes = utf8.encode(char).length;
+    if (currentBytes + bytes > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+      chunks.push(current);
+      current = "";
+      currentBytes = 0;
+    }
+    current += char;
+    currentBytes += bytes;
+  }
+  if (current !== "") chunks.push(current);
+  return Object.fromEntries(
+    chunks.map((value, index) => [
+      `t3_code_bot_${String(index + 1).padStart(2, "0")}`,
+      { kind: "application" as const, value },
+    ]),
+  );
 }

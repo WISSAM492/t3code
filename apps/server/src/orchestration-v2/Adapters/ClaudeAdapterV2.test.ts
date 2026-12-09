@@ -554,6 +554,53 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     assert.notEqual(keyFor("/repos/api"), initialKey);
     assert.notEqual(keyFor("/repos/api"), keyFor("/repos/api-moved"));
     assert.equal(keyFor("/repos/api"), keyFor("/repos/api"));
+
+    // Bot prompt edits and bot-mode changes also take effect on the next live query.
+    const botKey = (
+      promptPolicy?: Parameters<typeof ClaudeAdapterV2.claudeEffectiveQueryPolicyKey>[3],
+    ) =>
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(
+        queryPolicy,
+        overrides,
+        undefined,
+        promptPolicy,
+      );
+    const appendPromptKey = botKey({
+      isBot: true,
+      systemPromptOverride: { mode: "append", text: "Be concise." },
+    });
+    assert.notEqual(appendPromptKey, initialKey);
+    assert.notEqual(
+      appendPromptKey,
+      botKey({ isBot: true, systemPromptOverride: { mode: "append", text: "Be thorough." } }),
+    );
+    assert.notEqual(
+      appendPromptKey,
+      botKey({ isBot: true, systemPromptOverride: { mode: "replace", text: "Be concise." } }),
+    );
+    assert.notEqual(
+      botKey({ isBot: true, systemPromptOverride: { mode: "replace", text: "Be concise." } }),
+      botKey({
+        isBot: true,
+        systemPromptOverride: { mode: "replace", text: "Be concise.", includeT3Instructions: true },
+      }),
+    );
+    assert.notEqual(
+      appendPromptKey,
+      botKey({
+        isBot: true,
+        isMainBot: true,
+        systemPromptOverride: { mode: "append", text: "Be concise." },
+      }),
+    );
+    assert.notEqual(
+      botKey({ isBot: true, botName: "Uni Bot" }),
+      botKey({ isBot: true, botName: "Investor Bot" }),
+    );
+    assert.notEqual(
+      botKey({ isBot: true, botName: "Uni Bot", botMemory: "Prefers bullet points." }),
+      botKey({ isBot: true, botName: "Uni Bot", botMemory: "Prefers tables." }),
+    );
   });
 
   it("adds the user's servers and skill switches next to t3-code, and reopens when they change", () => {
@@ -717,6 +764,31 @@ describe("ClaudeAdapterV2 native protocol logging", () => {
     const logged = ClaudeAdapterV2.loggedClaudeQueryOptions(options);
     assert.equal(logged.hasMcpServers, true);
     assert.notInclude(JSON.stringify(logged), "secret-claude-token");
+  });
+
+  it("replaces Claude Code's prompt with a bot's, keeping T3 Code's guidance out unless asked", () => {
+    const optionsFor = (includeT3Instructions?: boolean) =>
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-bot",
+        resume: false,
+        cwd: "/bots/study",
+        mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1:43123/mcp" } },
+        systemPromptOverride: {
+          mode: "replace",
+          text: "You are a study helper.",
+          ...(includeT3Instructions === undefined ? {} : { includeT3Instructions }),
+        },
+      }).systemPrompt;
+
+    const bare = optionsFor();
+    assert.isString(bare);
+    assert.include(
+      bare as string,
+      "<bot_instructions>\nYou are a study helper.\n</bot_instructions>",
+    );
+    assert.notInclude(bare as string, "Use `delegate_task`");
+    assert.include(optionsFor(true) as string, "Use `delegate_task`");
   });
 
   it("logs --settings key names without their values", () => {

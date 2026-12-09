@@ -1,5 +1,6 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  includesT3Instructions,
   ProviderDriverKind,
   ProviderInstanceId,
   type OrchestrationV2ProviderCapabilities,
@@ -178,7 +179,10 @@ export function makeAntigravityAcpAdapterFlavor(
           options.makeRuntime({
             ...input,
             clientFileReads: true,
-            sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
+            // A bot's own prompt rides each turn, so an edit reaches a running session.
+            ...(includesT3Instructions(input.runtimePolicy.systemPromptOverride)
+              ? { sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS }
+              : {}),
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));

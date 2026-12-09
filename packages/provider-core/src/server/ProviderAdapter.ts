@@ -34,6 +34,7 @@ import {
   RuntimeRequestId,
   RunAttemptId,
   RunId,
+  SystemPromptOverride,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -74,6 +75,19 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
+  /**
+   * A bot's system prompt, set by the server from the project. Trusted, unlike `appContext`;
+   * absent for every coding thread.
+   */
+  systemPromptOverride: Schema.optional(SystemPromptOverride),
+  /** True when the thread belongs to a bot project; absent for coding threads. */
+  isBot: Schema.optional(Schema.Boolean),
+  /** True when the thread belongs to the featured Main Bot; absent for other bots and coding threads. */
+  isMainBot: Schema.optional(Schema.Boolean),
+  /** The bot's display name (`project.title`); absent for coding threads. */
+  botName: Schema.optional(Schema.String),
+  /** Trimmed, size-capped contents of the bot's `MEMORY.md`; absent when empty or for coding threads. */
+  botMemory: Schema.optional(Schema.String),
 });
 export type ProviderAdapterV2RuntimePolicy = typeof ProviderAdapterV2RuntimePolicy.Type;
 

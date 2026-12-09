@@ -29,6 +29,7 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  includesT3Instructions,
   mcpServerVariableRecord,
   type ProviderInstanceId,
   type ServerProviderModel,
@@ -2971,6 +2972,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const resolveUserMessage = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
+          hasBrowserTools: boolean,
           hasDeviceTools: boolean,
           delivered: {
             readonly orchestration: boolean;
@@ -2994,7 +2996,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               resolveAttachmentPath: host.resolveAttachmentPath,
               resolveExtractedTextPath: host.resolveExtractedTextPath,
             }),
-            hasT3Mcp: mcpServers !== undefined,
+            hasT3Mcp:
+              mcpServers !== undefined &&
+              includesT3Instructions(turnInput.runtimePolicy.systemPromptOverride),
             hasDeviceTools,
             orchestrationDelivered: delivered.orchestration,
             deviceInstructionsDelivered: delivered.device,
@@ -3042,6 +3046,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           }
           const runtimeInstructions = buildRuntimeInstructions({
             agentFeedback: mcpServers === undefined ? "off" : (turnInput.agentFeedback ?? "off"),
+            browserToolsAvailable: hasBrowserTools,
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
@@ -3126,6 +3131,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
                 : cursorMcpServers(mcpSession);
+              const hasBrowserTools =
+                mcpServers !== undefined && mcpSession?.capabilities?.has("preview") === true;
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
               // A replay resends the stopped request as written, T3 instructions included.
@@ -3148,6 +3155,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     : yield* resolveUserMessage(
                         turnInput,
                         mcpServers,
+                        hasBrowserTools,
                         hasDeviceTools,
                         delivered,
                         dropped?.text,

@@ -3,6 +3,7 @@ import {
   type EventId,
   MAX_SCRIPT_ID_LENGTH,
   type ModelSelection,
+  type ProjectBot,
   type ProjectIconOverride,
   ProjectId,
   type ProjectScript,
@@ -27,6 +28,7 @@ export interface ProjectCreateCommand {
   readonly defaultModelSelection?: ModelSelection | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
+  readonly bot?: ProjectBot;
 }
 
 export interface ProjectMetaUpdateCommand {
@@ -44,6 +46,7 @@ export interface ProjectMetaUpdateCommand {
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
   readonly pinned?: boolean;
   readonly archived?: boolean;
+  readonly bot?: ProjectBot | null;
 }
 
 export interface ProjectDeleteCommand {
@@ -187,6 +190,7 @@ export function planProjectCommand(input: {
           ...(command.trackedFolders === undefined || command.trackedFolders.length === 0
             ? {}
             : { trackedFolders: command.trackedFolders }),
+          ...(command.bot === undefined ? {} : { bot: command.bot }),
           createdAt: occurredAt,
           updatedAt: occurredAt,
         },
@@ -241,6 +245,7 @@ export function planProjectCommand(input: {
           ...(command.archived === undefined
             ? {}
             : { archivedAt: command.archived ? (project.archivedAt ?? occurredAt) : null }),
+          ...(command.bot === undefined ? {} : { bot: command.bot }),
           updatedAt: occurredAt,
         },
       });

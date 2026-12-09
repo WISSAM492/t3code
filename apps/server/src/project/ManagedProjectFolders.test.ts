@@ -464,3 +464,45 @@ it.effect("preserves an owned named project folder when interrupted after commit
     );
   }),
 );
+
+it.effect("links .claude/skills to .agents/skills for bots without overwriting real folders", () =>
+  withScratch(({ baseDir }) =>
+    Effect.gen(function* () {
+      const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const created = yield* folders.createNamedProject({
+        name: "Investor Bot",
+        bot: {
+          avatar: { shape: "blob", color: "green" },
+          systemPrompt: { mode: "append", text: "Track portfolio." },
+        },
+      });
+      assert.isFalse(yield* fileSystem.exists(path.join(created.workspaceRoot, ".git")));
+      assert.isTrue(
+        yield* fileSystem.exists(path.join(created.workspaceRoot, ".agents", "skills")),
+      );
+      const claudeSkills = path.join(created.workspaceRoot, ".claude", "skills");
+      assert.isTrue(yield* fileSystem.exists(claudeSkills));
+      const skillFile = path.join(created.workspaceRoot, ".agents", "skills", "brief", "SKILL.md");
+      yield* fileSystem.makeDirectory(path.dirname(skillFile), { recursive: true });
+      yield* fileSystem.writeFileString(skillFile, "# Brief\n");
+      assert.equal(
+        yield* fileSystem.readFileString(path.join(claudeSkills, "brief", "SKILL.md")),
+        "# Brief\n",
+      );
+
+      // Idempotent on existing bots, and preserves a user-owned non-symlink .claude/skills dir.
+      yield* ManagedProjectFolders.ensureBotSkillsSymlink(created.workspaceRoot);
+      const customBotDir = path.join(baseDir, "custom-bot");
+      const realClaudeSkills = path.join(customBotDir, ".claude", "skills");
+      yield* fileSystem.makeDirectory(realClaudeSkills, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(realClaudeSkills, "keep.txt"), "user");
+      yield* ManagedProjectFolders.ensureBotSkillsSymlink(customBotDir);
+      assert.equal(
+        yield* fileSystem.readFileString(path.join(realClaudeSkills, "keep.txt")),
+        "user",
+      );
+    }),
+  ),
+);

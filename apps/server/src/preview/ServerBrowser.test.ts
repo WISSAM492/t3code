@@ -8,8 +8,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { it } from "@effect/vitest";
 import {
+  BOTS_BROWSER_PROFILE_ID,
   EnvironmentId,
   PreviewTabId,
+  ProjectId,
   ProviderInstanceId,
   ThreadId,
   type PreviewAutomationLoadError,
@@ -36,6 +38,8 @@ import { beforeEach, expect, vi } from "vite-plus/test";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as DesktopChannel from "./DesktopBrowserChannel.ts";
 import * as Manager from "./Manager.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
@@ -4143,4 +4147,98 @@ it.effect("a popup opens in its opener's appearance and names its opener", () =>
       expect(event.snapshot.openerTabId).toBe(opened.tabId);
     }),
   ).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "bot threads default preview_open to persistent headless bots profile while coding threads keep existing behavior",
+  () => {
+    const botProjectId = ProjectId.make("project-bot");
+    const codingProjectId = ProjectId.make("project-coding");
+    const botThreadId = ThreadId.make("thread-bot-routine");
+    const codingThreadId = ThreadId.make("thread-coding-1");
+    const botStoreLayer = Layer.mergeAll(
+      Layer.mock(ProjectionStore.ProjectionStoreV2)({
+        getThreadShell: (threadId) =>
+          Effect.succeed(
+            threadId === botThreadId
+              ? ({ id: botThreadId, projectId: botProjectId } as never)
+              : threadId === codingThreadId
+                ? ({ id: codingThreadId, projectId: codingProjectId } as never)
+                : null,
+          ),
+      }),
+      Layer.mock(ProjectStore.ProjectStoreV2)({
+        get: (projectId) =>
+          Effect.succeed(
+            projectId === botProjectId
+              ? Option.some({
+                  projectId: botProjectId,
+                  bot: { avatar: { shape: "circle", color: "blue" } },
+                } as never)
+              : projectId === codingProjectId
+                ? Option.some({ projectId: codingProjectId, bot: null } as never)
+                : Option.none(),
+          ),
+      }),
+    );
+    const botLayer = ServerBrowser.layer.pipe(
+      Layer.provideMerge(Layer.mergeAll(dependencies, botStoreLayer)),
+    );
+    const botScope = {
+      ...scope,
+      thread: { ...scope.thread, threadId: botThreadId, bot: true },
+    };
+    const codingScope = {
+      ...scope,
+      thread: { ...scope.thread, threadId: codingThreadId },
+    };
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* ServerBrowser.ServerBrowser;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const manager = yield* Manager.PreviewManager;
+        yield* Effect.yieldNow;
+
+        // Bot thread / background routine with zero reportedProfiles and desktop channel available:
+        // must force headless ServerBrowser on persistent "bots" profile (never isolated, never desktop).
+        desktopRendersNext = true;
+        const botOpened = yield* broker.invoke<PreviewAutomationStatus>({
+          scope: botScope,
+          operation: "open",
+          input: { reuseExistingTab: false, open: false },
+        });
+        expect(botOpened.defaultProfileId).toBe(BOTS_BROWSER_PROFILE_ID);
+        expect(desktopConnections).toHaveLength(0);
+        expect(contextRequests).toEqual([{ profileId: BOTS_BROWSER_PROFILE_ID, isolated: false }]);
+        const botSessions = yield* manager.list({ threadId: botThreadId });
+        expect(botSessions.sessions[0]).toMatchObject({
+          profileId: BOTS_BROWSER_PROFILE_ID,
+          runtime: "server",
+          headless: true,
+        });
+
+        // Coding thread with zero reportedProfiles and no desktop rendering:
+        // keeps existing isolated context behavior.
+        desktopRendersNext = false;
+        yield* broker.invoke<PreviewAutomationStatus>({
+          scope: codingScope,
+          operation: "open",
+          input: { reuseExistingTab: false, open: false },
+        });
+        expect(contextRequests).toEqual([
+          { profileId: BOTS_BROWSER_PROFILE_ID, isolated: false },
+          { profileId: "default", isolated: true },
+        ]);
+
+        // Coding thread with desktop channel available: still attaches to DesktopBrowserChannel.
+        desktopRendersNext = true;
+        yield* broker.invoke<PreviewAutomationStatus>({
+          scope: codingScope,
+          operation: "open",
+          input: { reuseExistingTab: false, open: false },
+        });
+        expect(desktopConnections).toHaveLength(1);
+      }),
+    ).pipe(Effect.provide(botLayer));
+  },
 );

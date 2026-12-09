@@ -471,10 +471,14 @@ function providerThreadLoadKey(input: {
       ? undefined
       : (input.runtime.normalizeThreadLoadModelSelection?.(input.modelSelection) ??
         input.modelSelection);
+  const runtimePolicy =
+    input.runtimePolicy === undefined
+      ? null
+      : (({ botMemory: _botMemory, ...rest }) => rest)(input.runtimePolicy);
   return JSON.stringify({
     providerThread: providerThreadRuntimeKey(input.providerThread),
     modelSelection: modelSelection ?? null,
-    runtimePolicy: input.runtimePolicy ?? null,
+    runtimePolicy,
   });
 }
 
@@ -779,10 +783,23 @@ export const layerWithOptions = (
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
-                const subagent = yield* projectionStore.getThread(threadId).pipe(
-                  Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-                  Effect.orElseSucceed(() => false),
+                const threadInfo = yield* projectionStore.getThread(threadId).pipe(
+                  Effect.flatMap((thread) =>
+                    Option.isSome(projectService)
+                      ? projectService.value.getById(thread.projectId).pipe(
+                          Effect.map((project) => ({
+                            subagent: thread.lineage.relationshipToParent === "subagent",
+                            bot: Option.isSome(project) && project.value.bot != null,
+                          })),
+                        )
+                      : Effect.succeed({
+                          subagent: thread.lineage.relationshipToParent === "subagent",
+                          bot: false,
+                        }),
+                  ),
+                  Effect.orElseSucceed(() => ({ subagent: false, bot: false })),
                 );
+                const { subagent, bot } = threadInfo;
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -808,7 +825,8 @@ export const layerWithOptions = (
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                     // A credential issued while the lineage read failed is replaced once it works.
-                    (resolved.thread.subagent === true) === subagent
+                    (resolved.thread.subagent === true) === subagent &&
+                    (resolved.thread.bot === true) === bot
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit. Routing reads the
@@ -854,6 +872,7 @@ export const layerWithOptions = (
                   browserToolsAvailable,
                   capabilities,
                   subagent,
+                  bot,
                 });
                 yield* mcpSessions.set({
                   ...credential.config,

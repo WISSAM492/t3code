@@ -23,6 +23,7 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
+import { environmentProjects } from "../state/projects";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
@@ -168,6 +169,21 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
+    const bot = registry.get(
+      environmentProjects.projectAtom({ environmentId, projectId: thread.projectId }),
+    )?.bot;
+    if (bot?.notifications === false) return;
+    const openThread = () =>
+      bot == null
+        ? router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId, threadId: thread.id },
+          })
+        : router.navigate({
+            to: "/bots/$environmentId/$projectId",
+            params: { environmentId, projectId: thread.projectId },
+            search: { thread: thread.id },
+          });
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = activeThread();
     const title =
@@ -218,10 +234,7 @@ export function startThreadNotifications(
           children: m(msg("Open thread")),
           onClick: () => {
             toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            void openThread();
           },
         },
       });
@@ -252,10 +265,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        void openThread();
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.

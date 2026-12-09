@@ -54,6 +54,7 @@ import {
   isDelegatedAppThread,
   ThreadId,
   type TurnItemId,
+  includesT3Instructions,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
@@ -129,7 +130,10 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import {
+  buildCodexAdditionalContext,
+  buildCodexBotContext,
+} from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -182,7 +186,12 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  botBrowserInstructionsBlock,
+  botEnvironmentInstructionsBlock,
+  botMemoryBlock,
+  buildWorkspaceInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 const CODEX_PROVIDER = ProviderDriverKind.make("codex");
 const CODEX_CAPACITY_MAX_RETRIES = 5;
@@ -1006,8 +1015,10 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         { kind: "untrusted" as const, value: entry.text },
       ]),
     );
+    const override = input.runtimePolicy.systemPromptOverride;
+    // Codex keeps its own base prompt, so `replace` can only leave T3 Code's context out.
     const t3Context =
-      input.hasT3Mcp === true
+      input.hasT3Mcp === true && includesT3Instructions(override)
         ? buildCodexAdditionalContext(
             {
               model: input.modelSelection.model,
@@ -1027,12 +1038,57 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const isBot = input.runtimePolicy.isBot === true;
+    const botEnvironmentInstructions = botEnvironmentInstructionsBlock(isBot, {
+      isMainBot: input.runtimePolicy.isMainBot === true,
+      botName: input.runtimePolicy.botName,
+    });
+    const botEnvironmentContext =
+      botEnvironmentInstructions === ""
+        ? undefined
+        : {
+            t3_code_bot_environment: {
+              kind: "application" as const,
+              value: botEnvironmentInstructions,
+            },
+          };
+    const botMemoryInstructions = isBot ? botMemoryBlock(input.runtimePolicy.botMemory) : "";
+    const botMemoryContext =
+      botMemoryInstructions === ""
+        ? undefined
+        : {
+            t3_code_bot_memory: {
+              // Workspace notes may include user- or web-sourced text, not developer instructions.
+              kind: "untrusted" as const,
+              value: botMemoryInstructions,
+            },
+          };
+    const botContext = override === undefined ? {} : buildCodexBotContext(override);
+    const botBrowserInstructions = botBrowserInstructionsBlock(
+      isBot && input.hasT3Mcp === true && (input.browserToolsAvailable ?? true),
+    );
+    const botBrowserContext =
+      botBrowserInstructions === ""
+        ? undefined
+        : { t3_code_bot_browser: { kind: "application" as const, value: botBrowserInstructions } };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      botEnvironmentContext === undefined &&
+      botMemoryContext === undefined &&
+      botBrowserContext === undefined &&
+      Object.keys(botContext).length === 0 &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : {
+            ...t3Context,
+            ...workspaceContext,
+            ...botEnvironmentContext,
+            ...botMemoryContext,
+            ...botContext,
+            ...botBrowserContext,
+            ...appContext,
+          };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

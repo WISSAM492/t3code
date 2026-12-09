@@ -2490,10 +2490,12 @@ const make = Effect.gen(function* () {
     "OrchestratorMcpService.scheduledTaskWorkspaceStrategy",
   )(function* (boundToThread: boolean, projectId: ProjectId) {
     if (boundToThread) return { type: "root" as const };
-    const { workspaceRoot } = yield* requireProject(projectId);
+    const project = yield* requireProject(projectId);
+    // Bots live in plain folders, not Git repositories, so routines always run in root.
+    if (project.bot != null) return { type: "root" as const };
     return {
       type: "worktree" as const,
-      baseRef: yield* resolveScheduledTaskBaseRef(workspaceRoot),
+      baseRef: yield* resolveScheduledTaskBaseRef(project.workspaceRoot),
       startFromOrigin: true,
     };
   });
@@ -2597,6 +2599,7 @@ const make = Effect.gen(function* () {
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
+      const isBotProject = project.bot != null;
       const bindToCurrentThread =
         input.bindToCurrentThread ??
         (parent !== undefined && parent.thread.projectId === projectId);
@@ -2608,6 +2611,19 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      // Cross-bot or external routine creation keeps bot routines on the bot's canonical chat
+      // rather than spawning disposable threads that hide conversation history.
+      const bindToBotCanonicalThread =
+        isBotProject && !bindToCurrentThread && input.bindToCurrentThread === undefined;
+      const botCanonicalThreadId = bindToBotCanonicalThread
+        ? yield* threadManagement.listProjectThreads({ projectId, includeSubagents: false }).pipe(
+            Effect.map((threads) => threads[0]?.id ?? null),
+            Effect.orElseSucceed(() => null),
+          )
+        : null;
+      const targetThreadId =
+        bindToCurrentThread && parent !== undefined ? parent.thread.id : botCanonicalThreadId;
+      const keepBoundThread = bindToCurrentThread || bindToBotCanonicalThread;
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
@@ -2629,13 +2645,13 @@ const make = Effect.gen(function* () {
         enabled: input.enabled ?? true,
         schedule: input.schedule,
         projectId,
-        threadId: bindToCurrentThread && parent !== undefined ? parent.thread.id : null,
+        threadId: targetThreadId,
         threadMode: input.freshSession
           ? "fresh_session"
-          : bindToCurrentThread
+          : keepBoundThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(keepBoundThread, projectId),
         modelSelection,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,

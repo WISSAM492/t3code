@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { ProjectBot } from "./bot.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -194,6 +195,7 @@ export const Project = Schema.Struct({
   trackedFolders: Schema.optional(ProjectTrackedFolders),
   pinnedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   archivedAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  bot: Schema.optional(Schema.NullOr(ProjectBot)),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   deletedAt: Schema.NullOr(IsoDateTime),
@@ -254,6 +256,8 @@ export const ProjectMutation = Schema.Union([
     // Applied to the list as the server has it, so two clients' edits do not undo each other.
     trackFolders: Schema.optional(ProjectAddedFolders),
     untrackFolders: Schema.optional(Schema.Array(NonBlankString)),
+    // Kept off ProjectUpdatePayload so the MCP project tools stay as they are.
+    bot: Schema.optional(Schema.NullOr(ProjectBot)),
   }),
   Schema.Struct({
     type: Schema.Literal("project.delete"),
@@ -573,6 +577,8 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 
 export const ProjectCreateNewInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  /** Creates a bot: a plain folder under the bots root instead of a scaffolded repository. */
+  bot: Schema.optional(ProjectBot),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
 

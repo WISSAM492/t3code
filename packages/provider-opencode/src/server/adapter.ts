@@ -15,6 +15,7 @@ import { causeErrorTag } from "@t3tools/shared/observability";
 import {
   type AgentFeedbackMode,
   defaultInstanceIdForDriver,
+  includesT3Instructions,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2ConversationMessage,
@@ -3624,15 +3625,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             getModelSelectionStringOptionValue(turn.modelSelection, "agent") ??
             (turn.runtimePolicy.interactionMode === "plan" ? "plan" : undefined);
           const variant = OpenCodeRuntime.openCodeVariant(turn.modelSelection);
+          const t3Instructions = includesT3Instructions(turn.runtimePolicy.systemPromptOverride);
           return {
             ...(agent === undefined ? {} : { agent }),
             ...(variant === undefined ? {} : { variant }),
             system: [
-              orchestrationSystemPrompt,
+              t3Instructions ? orchestrationSystemPrompt : "",
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
                 agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
+                browserToolsAvailable: hasT3Mcp && mcpSession?.browserToolsAvailable === true,
                 runtimePolicy: turn.runtimePolicy,
               }),
             ]

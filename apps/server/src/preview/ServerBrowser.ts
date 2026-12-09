@@ -2,6 +2,7 @@
 // Screencasts ignore emulated device scale; real 2x keeps captures sharp.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
+  BOTS_BROWSER_PROFILE_ID,
   BrowserProfile,
   BrowserProfileId,
   BUILT_IN_BROWSER_PROFILES,
@@ -89,6 +90,8 @@ import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
@@ -100,6 +103,11 @@ import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
+const BOTS_BROWSER_PROFILE: BrowserProfile = {
+  id: BOTS_BROWSER_PROFILE_ID,
+  name: "Bots",
+  kind: "persistent",
+};
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
   Schema.Struct({ profiles: Schema.Array(BrowserProfile), defaultProfileId: BrowserProfileId }),
@@ -754,6 +762,18 @@ const make = Effect.gen(function* () {
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const previewBrowser = yield* PreviewBrowser.PreviewBrowser;
   const desktopChannel = yield* DesktopBrowserChannel.DesktopBrowserChannel;
+  const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const isBotThread = (threadId: ThreadId): Effect.Effect<boolean> => {
+    if (Option.isNone(projections) || Option.isNone(projects)) return Effect.succeed(false);
+    return projections.value.getThreadShell(threadId).pipe(
+      Effect.flatMap((thread) =>
+        thread === null ? Effect.succeedNone : projects.value.get(thread.projectId),
+      ),
+      Effect.map((project) => Option.isSome(project) && project.value.bot !== null),
+      Effect.orElseSucceed(() => false),
+    );
+  };
   const agentTurns = yield* (yield* PreviewAgentActivity.PreviewAgentActivity).changes;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -1384,16 +1404,22 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignore),
       );
     }
+    const effectiveProfileId =
+      snapshot.profileId ??
+      (snapshot.automationOwner !== undefined &&
+      (await runPromise(isBotThread(ThreadId.make(snapshot.threadId))))
+        ? BOTS_BROWSER_PROFILE_ID
+        : undefined);
     const isolatedContext =
       adopted === undefined &&
       desktop === null &&
-      ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
-        snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
+      ((snapshot.automationOwner !== undefined && effectiveProfileId === undefined) ||
+        effectiveProfileId === INCOGNITO_BROWSER_PROFILE_ID);
     const context =
       adopted?.page.context() ??
       desktop?.page.context() ??
       (await contexts.contextFor(
-        snapshot.profileId ?? "default",
+        effectiveProfileId ?? "default",
         isolatedContext ? tabKey(snapshot.threadId, snapshot.tabId) : undefined,
       ));
     if (isolatedContext) opened.push(() => context.close());
@@ -1434,7 +1460,7 @@ const make = Effect.gen(function* () {
       isolatedContext,
       desktop: desktop === null ? null : { close: desktop.close },
       desktopMissed: adopted?.desktopMissed ?? (desktopChannel.available && desktop === null),
-      profileId: snapshot.profileId,
+      profileId: effectiveProfileId,
       openerTabId: adopted?.openerTabId,
       downloads: [],
       fileChooser: null,
@@ -2341,29 +2367,44 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const profileStatus = () => {
-    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+  const profileStatus = (botThread = false) => {
+    const baseProfiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+    const profiles =
+      botThread && !baseProfiles.some((profile) => profile.id === BOTS_BROWSER_PROFILE_ID)
+        ? [BOTS_BROWSER_PROFILE, ...baseProfiles]
+        : baseProfiles;
     return {
       profiles: profiles.map((profile) => ({
         id: profile.id,
         name: profile.name,
         ...(profile.kind === "incognito" ? { incognito: true } : {}),
       })),
-      ...(reportedProfiles ? { defaultProfileId: reportedProfiles.defaultProfileId } : {}),
+      ...(botThread
+        ? { defaultProfileId: BOTS_BROWSER_PROFILE_ID }
+        : reportedProfiles
+          ? { defaultProfileId: reportedProfiles.defaultProfileId }
+          : {}),
     };
   };
 
-  const resolveOpenProfile = (requested: string | undefined): string | undefined => {
-    if (requested === undefined) return reportedProfiles?.defaultProfileId;
-    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
+  const resolveOpenProfile = (
+    requested: string | undefined,
+    botThread = false,
+  ): string | undefined => {
+    if (requested === undefined) {
+      return botThread ? BOTS_BROWSER_PROFILE_ID : reportedProfiles?.defaultProfileId;
+    }
     const wanted = requested.toLowerCase();
+    if (botThread && wanted === BOTS_BROWSER_PROFILE_ID) return BOTS_BROWSER_PROFILE_ID;
+    const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const match =
       findBrowserProfile(profiles, requested) ??
       profiles.find((profile) => profile.name.toLowerCase() === wanted);
     if (match) return match.id;
+    const available = botThread ? [BOTS_BROWSER_PROFILE, ...profiles] : profiles;
     throw new ServerBrowserPage.ServerBrowserOperationError({
       tag: "PreviewAutomationUnknownProfileError",
-      message: `No browser profile is named "${requested}". Use one of: ${profiles
+      message: `No browser profile is named "${requested}". Use one of: ${available
         .map((profile) => `${profile.name} (id ${profile.id})`)
         .join(", ")}.`,
     });
@@ -2415,6 +2456,7 @@ const make = Effect.gen(function* () {
   const statusWithTitle = async (
     tab: ServerTab | undefined,
     agentSessionId?: string,
+    botThread = false,
   ): Promise<PreviewAutomationStatus> => {
     if (!tab) {
       return {
@@ -2424,7 +2466,7 @@ const make = Effect.gen(function* () {
         url: null,
         title: null,
         loading: false,
-        ...profileStatus(),
+        ...profileStatus(botThread),
       };
     }
     const loadError = loadErrorOf(tab);
@@ -2474,7 +2516,7 @@ const make = Effect.gen(function* () {
           visible: isVisible(candidate),
           ...(candidate.profileId === undefined ? {} : { profileId: candidate.profileId }),
         })),
-      ...profileStatus(),
+      ...profileStatus(botThread),
       downloads: tab.downloads.map(({ fileName, path, sizeBytes, url, completedAt }) => ({
         fileName,
         path,
@@ -2940,13 +2982,16 @@ const make = Effect.gen(function* () {
   ): Promise<unknown> => {
     const input = request.input;
     switch (request.operation) {
-      case "status":
+      case "status": {
+        const botThread = await runPromise(isBotThread(ThreadId.make(request.threadId)));
         return statusWithTitle(
           request.tabId === undefined
             ? latestThreadTab(request.threadId, request.agentSessionId)
             : tabs.get(tabKey(request.threadId, request.tabId)),
           request.agentSessionId,
+          botThread,
         );
+      }
       case "open": {
         if (!request.agentSessionId)
           throw new BrowserControlInterrupted({
@@ -2998,7 +3043,8 @@ const make = Effect.gen(function* () {
             ? found
             : undefined;
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const botThread = await runPromise(isBotThread(ThreadId.make(request.threadId)));
+        const profileId = existing ? undefined : resolveOpenProfile(open.profileId, botThread);
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
@@ -3009,6 +3055,7 @@ const make = Effect.gen(function* () {
                 ...(url ? { url } : {}),
                 ...(profileId === undefined ? {} : { profileId }),
                 runtime: "server",
+                ...(botThread ? { headless: true } : {}),
                 reveal: false,
                 automationOwner: request.agentSessionId,
               },
@@ -3078,7 +3125,7 @@ const make = Effect.gen(function* () {
                 ).then(constVoid);
             }
             await shown;
-            return statusWithTitle(tab, request.agentSessionId);
+            return statusWithTitle(tab, request.agentSessionId, botThread);
           },
           deadlineMs,
         );

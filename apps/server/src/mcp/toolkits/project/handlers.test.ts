@@ -1076,3 +1076,120 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
     });
   }),
 );
+
+it.effect("t3_project_create forwards bot metadata to create a bot workspace", () =>
+  Effect.gen(function* () {
+    const bot = {
+      avatar: { shape: "star", color: "blue" },
+      systemPrompt: { mode: "append" as const, text: "Help with travel." },
+    };
+    const createdCalls: Array<{ readonly name: string; readonly bot?: unknown }> = [];
+    const botProjectId = ProjectId.make("project:travel-bot");
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mergeAll(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+          createNamedProject: (input) =>
+            Effect.sync(() => {
+              createdCalls.push({ name: input.name, bot: input.bot });
+              return { projectId: botProjectId, workspaceRoot: "/bots/travel-bot" };
+            }),
+        }),
+        Layer.mock(Project.ProjectService)({
+          getById: (id) =>
+            Effect.succeed(
+              id === botProjectId
+                ? Option.some({
+                    ...deletedProject(id),
+                    title: "Travel Bot",
+                    workspaceRoot: "/bots/travel-bot",
+                    bot,
+                    deletedAt: null,
+                  } as unknown as ProjectRecord)
+                : Option.none(),
+            ),
+        }),
+      ),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+
+    const created = yield* toolkit
+      .handle("t3_project_create", { title: "Travel Bot", bot })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(createdCalls).toEqual([{ name: "Travel Bot", bot }]);
+    expect(created.at(-1)?.result).toMatchObject({
+      id: botProjectId,
+      title: "Travel Bot",
+      workspaceRoot: "/bots/travel-bot",
+      bot,
+    });
+  }),
+);
+
+it.effect(
+  "t3_project_update changes a bot's look, keeps its prompt, and refuses a coding project",
+  () =>
+    Effect.gen(function* () {
+      const bot = {
+        avatar: { shape: "pebble", color: "gray" },
+        systemPrompt: { mode: "append" as const, text: "Help with studying." },
+      };
+      const botProjectId = ProjectId.make("project:study-bot");
+      const codeProjectId = ProjectId.make("project:app");
+      const updates: Array<{ readonly projectId: ProjectId; readonly bot?: unknown }> = [];
+      const record = (id: ProjectId, withBot: boolean) =>
+        ({
+          ...deletedProject(id),
+          title: withBot ? "Study Bot" : "App",
+          ...(withBot ? { bot } : {}),
+          deletedAt: null,
+        }) as unknown as ProjectRecord;
+      const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+      const dependencies = Layer.merge(
+        harness.dependencies,
+        Layer.mock(Project.ProjectService)({
+          getById: (id) =>
+            Effect.succeed(
+              id === botProjectId || id === codeProjectId
+                ? Option.some(record(id, id === botProjectId))
+                : Option.none(),
+            ),
+          update: (input) =>
+            Effect.sync(() => {
+              updates.push({ projectId: input.projectId, bot: input.bot });
+              return record(input.projectId, true);
+            }),
+        }),
+      );
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+
+      yield* toolkit
+        .handle("t3_project_update", { projectId: botProjectId, botAvatar: { color: "blue" } })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      const refused = yield* toolkit
+        .handle("t3_project_update", { projectId: codeProjectId, botAvatar: { shape: "star" } })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+      expect(updates).toEqual([
+        { projectId: botProjectId, bot: { ...bot, avatar: { shape: "pebble", color: "blue" } } },
+      ]);
+      expect(refused.at(-1)?.result).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringMatching(/not a bot/i),
+      });
+    }),
+);

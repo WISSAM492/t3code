@@ -105,6 +105,11 @@ export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
 }
 
+/** Bots only; `useProjects` leaves them out. */
+export function useBotProjects(): ReadonlyArray<EnvironmentProject> {
+  return useAtomValue(environmentProjects.botProjectsAtom);
+}
+
 /**
  * Providers and host pressure are left out; read them with `useEnvironmentProviders()` and
  * `environmentHostPressureAtom`.

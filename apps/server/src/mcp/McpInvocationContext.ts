@@ -35,6 +35,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** True when the thread belongs to a bot project. */
+  readonly bot?: boolean;
 }
 
 export interface McpClientCaller {

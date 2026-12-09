@@ -182,14 +182,19 @@ function BotFileCard({
 }
 
 /** Full-screen preview for a file attachment: PDFs, documents, sheets, code and text. */
+export type BotSheetFile =
+  | { readonly kind: "attachment"; readonly attachment: ChatAttachment }
+  /** A file in the bot's folder that a reply links to, by absolute path. */
+  | { readonly kind: "workspace"; readonly path: string; readonly threadRef: ScopedThreadRef };
+
 export function BotFileSheet({
-  attachment,
+  file,
   environmentId,
   threadRef,
   compact,
   onClose,
 }: {
-  readonly attachment: ChatAttachment;
+  readonly file: BotSheetFile;
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef | null;
   readonly compact: boolean;
@@ -197,6 +202,11 @@ export function BotFileSheet({
 }) {
   const gt = useGT();
   const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
+  const name =
+    file.kind === "attachment" ? file.attachment.name : (file.path.split("/").at(-1) ?? file.path);
+  // Workspace files carry no type; the preview picks its viewer from the extension.
+  const mimeType =
+    file.kind === "attachment" ? file.attachment.mimeType : "application/octet-stream";
   return (
     <div
       className={cn(
@@ -208,7 +218,7 @@ export function BotFileSheet({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={attachment.name}
+        aria-label={name}
         tabIndex={-1}
         ref={(node) => node?.focus()}
         onKeyDown={(event) => {
@@ -232,22 +242,38 @@ export function BotFileSheet({
           </button>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-sm font-semibold [unicode-bidi:plaintext]" dir="auto">
-              {fileTitle(attachment.name)}
+              {fileTitle(name)}
             </span>
             <span className="text-xs text-bots-muted">
-              {fileBadge(attachment.name, attachment.mimeType)} ·{" "}
-              {formatFileSize(attachment.sizeBytes)}
+              {fileBadge(name, mimeType)}
+              {file.kind === "attachment" ? ` · ${formatFileSize(file.attachment.sizeBytes)}` : ""}
             </span>
           </span>
           <div ref={setActionsSlot} className="flex shrink-0 items-center gap-1" />
         </header>
         <div className="relative min-h-0 flex-1 overflow-hidden" data-bots-selectable>
-          {attachment.sizeBytes > 0 ? (
+          {file.kind === "workspace" ? (
             <AttachmentFilePreview
-              name={attachment.name}
-              mimeType={attachment.mimeType}
-              sizeBytes={attachment.sizeBytes}
-              asset={{ environmentId, attachmentId: attachment.id }}
+              name={name}
+              mimeType={mimeType}
+              sizeBytes={0}
+              asset={{
+                environmentId,
+                resource: {
+                  _tag: "media-file",
+                  threadId: file.threadRef.threadId,
+                  path: file.path,
+                },
+              }}
+              threadRef={file.threadRef}
+              actionsTarget={actionsSlot}
+            />
+          ) : file.attachment.sizeBytes > 0 ? (
+            <AttachmentFilePreview
+              name={name}
+              mimeType={mimeType}
+              sizeBytes={file.attachment.sizeBytes}
+              asset={{ environmentId, attachmentId: file.attachment.id }}
               {...(threadRef !== null ? { threadRef } : {})}
               actionsTarget={actionsSlot}
             />

@@ -3295,6 +3295,26 @@ code {
   }
 }
 
+/* Provider errors and system alerts in a bot chat (BotNoticeRow), tinted by severity. */
+@utility bots-notice {
+  --bots-notice-tone: var(--bots-muted);
+  border: 1px solid color-mix(in srgb, var(--bots-notice-tone) 28%, transparent);
+  background: color-mix(in srgb, var(--bots-notice-tone) 10%, var(--bots-surface));
+
+  &[data-tone="error"] {
+    --bots-notice-tone: #ef4444;
+  }
+
+  &[data-tone="warning"] {
+    --bots-notice-tone: #f59e0b;
+  }
+
+  & .bots-notice-icon,
+  & .bots-notice-title {
+    color: color-mix(in srgb, var(--bots-notice-tone) 80%, var(--bots-text));
+  }
+}
+
 /* The list under a bot's screen paints only while a back swipe reveals it. */
 @utility bots-stack-under {
   &[data-covered]:not([data-revealed]) {

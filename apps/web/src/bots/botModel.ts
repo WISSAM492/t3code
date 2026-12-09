@@ -251,17 +251,25 @@ export type BotChatMessage = Extract<
   { readonly type: "user_message" | "assistant_message" }
 >;
 
+/** A provider failure or system alert, shown inline so a failed turn never reads as silence. */
+export type BotNotice = Extract<
+  OrchestrationV2ProjectedTurnItem["item"],
+  { readonly type: "error" | "system_notice" }
+>;
+
 export type BotTimelineRow =
   | { readonly kind: "divider"; readonly key: string; readonly at: Date }
-  | { readonly kind: "message"; readonly key: string; readonly message: BotChatMessage };
+  | { readonly kind: "message"; readonly key: string; readonly message: BotChatMessage }
+  | { readonly kind: "notice"; readonly key: string; readonly notice: BotNotice };
 
 const DIVIDER_GAP_MS = 45 * 60_000;
 
-const itemTime = (item: BotChatMessage) =>
+const itemTime = (item: BotChatMessage | BotNotice) =>
   new Date(DateTime.toEpochMillis(item.startedAt ?? item.updatedAt));
 
 /**
- * A chat reads as messages, not work: tool calls, reasoning and notices stay in the coding view.
+ * A chat reads as messages, not work: tool calls and reasoning stay in the coding view. Provider
+ * errors and system alerts stay, since without them a failed turn looks like the bot ignoring you.
  * A divider opens the day and any gap longer than the conversation's pause.
  */
 export function buildBotTimeline(
@@ -270,6 +278,10 @@ export function buildBotTimeline(
   const rows: Array<BotTimelineRow> = [];
   let previous: Date | null = null;
   for (const { item } of items) {
+    if (item.type === "error" || item.type === "system_notice") {
+      rows.push({ kind: "notice", key: item.id, notice: item });
+      continue;
+    }
     if (item.type !== "user_message" && item.type !== "assistant_message") continue;
     if (item.type === "assistant_message" && item.text.trim() === "" && !item.streaming) {
       if ((item.attachments?.length ?? 0) === 0) continue;

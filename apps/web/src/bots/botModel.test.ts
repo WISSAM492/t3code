@@ -18,7 +18,7 @@ import {
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 
 function item(
-  type: "user_message" | "assistant_message" | "reasoning",
+  type: "user_message" | "assistant_message" | "reasoning" | "error",
   id: string,
   iso: string,
   text = "hi",
@@ -37,24 +37,21 @@ function item(
 }
 
 describe("buildBotTimeline", () => {
-  it("keeps only messages, with a divider per day and per long pause", () => {
+  it("keeps messages and provider errors, with a divider per day and per long pause", () => {
     const rows = buildBotTimeline([
       item("user_message", "a", "2026-12-05T10:00:00Z"),
       item("reasoning", "r", "2026-12-05T10:00:05Z"),
       item("assistant_message", "b", "2026-12-05T10:00:10Z"),
       item("assistant_message", "empty", "2026-12-05T10:00:11Z", "  "),
+      item("error", "failed", "2026-12-05T10:00:12Z"),
       item("user_message", "c", "2026-12-05T12:00:00Z"),
       item("user_message", "d", "2026-12-06T12:00:00Z"),
     ]);
-    expect(rows.map((row) => (row.kind === "divider" ? "|" : row.message.id))).toEqual([
-      "|",
-      "a",
-      "b",
-      "|",
-      "c",
-      "|",
-      "d",
-    ]);
+    expect(
+      rows.map((row) =>
+        row.kind === "divider" ? "|" : row.kind === "notice" ? row.notice.id : row.message.id,
+      ),
+    ).toEqual(["|", "a", "b", "failed", "|", "c", "|", "d"]);
   });
 });
 

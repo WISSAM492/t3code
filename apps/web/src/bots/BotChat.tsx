@@ -1,4 +1,5 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   ThreadId,
@@ -19,7 +20,15 @@ import {
   MessageSquarePlusIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn, newMessageId, newThreadId } from "~/lib/utils";
@@ -34,6 +43,7 @@ import { ActivityShimmerOverlay } from "../components/chat/TimelineRowParts";
 import { usePreviewSession } from "../components/preview/usePreviewSession";
 import { toastManager } from "../components/ui/toast";
 import { useClientSettings } from "../hooks/useSettings";
+import { useRightPanelStore, type ThreadRightPanelState } from "../rightPanelStore";
 import {
   useAssistantMessageText,
   useEnvironmentSupportsServerBrowser,
@@ -67,6 +77,7 @@ import {
 } from "./botModel";
 import { BotAttachment, BotAttachmentContext, BotFileSheet } from "./BotAttachments";
 import { BotMessageMenu, useLongPress, type BotMessageMenuTarget } from "./BotMessageMenu";
+import { BotNoticeRow } from "./BotNoticeRow";
 import { useMessageReactions } from "./botReactions";
 import { formatBotDividerTime } from "./botTime";
 import { botsViewTransition } from "./botsTransition";
@@ -188,6 +199,7 @@ function AssistantBubble({
   const reactions = useMessageReactions(threadKey, message.id);
   const hasText = liveText.trim() !== "";
   const longPress = useLongPress((bubble) => onOpenMenu(bubble, liveText));
+  const attachmentActions = use(BotAttachmentContext);
 
   return (
     <div
@@ -213,6 +225,7 @@ function AssistantBubble({
               environmentId={threadRef.environmentId}
               isStreaming={message.streaming}
               streamingId={message.id}
+              onImageExpand={attachmentActions?.onExpand}
             />
           </div>
         ) : null}
@@ -376,6 +389,17 @@ function BotTimelineContent({
   );
 }
 
+/** The file the panel was last asked to open for this thread, as `revealRequestId:path`. */
+function panelFileRequestOf(
+  byThreadKey: Readonly<Record<string, ThreadRightPanelState>>,
+  key: string | null,
+): string | null {
+  const panel = key === null ? undefined : byThreadKey[key];
+  if (panel?.isOpen !== true) return null;
+  const surface = panel.surfaces.find((entry) => entry.id === panel.activeSurfaceId);
+  return surface?.kind === "file" ? `${surface.revealRequestId}:${surface.relativePath}` : null;
+}
+
 export function BotChat({
   entry,
   threadId,
@@ -447,6 +471,26 @@ export function BotChat({
   }>({ threadKey: activeThreadId ?? "new", request: null });
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const [openFile, setOpenFile] = useState<ChatAttachment | null>(null);
+  // File links in replies ask the coding UI's file panel to open; bots show them in a sheet.
+  const panelKey = threadRef === null ? null : scopedThreadKey(threadRef);
+  const panelFileRequest = useRightPanelStore((state) =>
+    panelFileRequestOf(state.byThreadKey, panelKey),
+  );
+  // A request already in the store when the chat opened is old, not a new tap.
+  const [handledPanelFileRequest, setHandledPanelFileRequest] = useState(() =>
+    panelFileRequestOf(useRightPanelStore.getState().byThreadKey, panelKey),
+  );
+  const panelFile =
+    threadRef !== null && panelFileRequest !== null && panelFileRequest !== handledPanelFileRequest
+      ? resolveWorkspaceFilePath(
+          panelFileRequest.slice(panelFileRequest.indexOf(":") + 1),
+          project.workspaceRoot,
+        )
+      : null;
+  const closePanelFile = () => {
+    setHandledPanelFileRequest(panelFileRequest);
+    if (threadRef !== null) useRightPanelStore.getState().close(threadRef);
+  };
   const [messageMenu, setMessageMenu] = useState<BotMessageMenuTarget | null>(null);
   const [chatRoot, setChatRoot] = useState<HTMLDivElement | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -872,6 +916,8 @@ export function BotChat({
             {rows.map((row) =>
               row.kind === "divider" ? (
                 <Divider key={row.key} at={row.at} />
+              ) : row.kind === "notice" ? (
+                <BotNoticeRow key={row.key} notice={row.notice} />
               ) : row.message.type === "user_message" ? (
                 <UserBubble
                   key={row.key}
@@ -1033,9 +1079,18 @@ export function BotChat({
             onClose={() => setMessageMenu(null)}
           />
         ) : null}
+        {openFile === null && panelFile !== null && threadRef !== null ? (
+          <BotFileSheet
+            file={{ kind: "workspace", path: panelFile, threadRef }}
+            environmentId={environmentId}
+            threadRef={threadRef}
+            compact={compact}
+            onClose={closePanelFile}
+          />
+        ) : null}
         {openFile !== null ? (
           <BotFileSheet
-            attachment={openFile}
+            file={{ kind: "attachment", attachment: openFile }}
             environmentId={environmentId}
             threadRef={threadRef}
             compact={compact}

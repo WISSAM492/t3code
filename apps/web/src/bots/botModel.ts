@@ -264,7 +264,7 @@ export type BotTimelineRow =
 
 const DIVIDER_GAP_MS = 45 * 60_000;
 
-const itemTime = (item: BotChatMessage | BotNotice) =>
+export const itemTime = (item: BotChatMessage | BotNotice) =>
   new Date(DateTime.toEpochMillis(item.startedAt ?? item.updatedAt));
 
 /**
@@ -304,6 +304,26 @@ export function buildBotTimeline(
  * The coding composer writes attached context into the text as `[name](t3-context://…)`. A bot's
  * bubble already shows the attachment as a card, so the reference itself is left out.
  */
+/**
+ * A list row's line: the newest message with words in it, as one plain line. A reply quote and
+ * attached-context links are left out; an attachment-only message falls through to the one before.
+ */
+export function latestMessagePreview(
+  items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
+): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]?.item;
+    if (item?.type !== "user_message" && item?.type !== "assistant_message") continue;
+    const text =
+      item.type === "user_message"
+        ? parseBotReplyMessage(withoutContextReferences(item.text)).body
+        : item.text;
+    const line = previewText(text);
+    if (line !== "") return line;
+  }
+  return null;
+}
+
 export function withoutContextReferences(text: string): string {
   return text.replace(/\[[^\]\n]*\]\(t3-context:\/\/[^\s)]*\)[ \t]*/g, "").trim();
 }
@@ -533,8 +553,9 @@ function isTurnItemActive(item: OrchestrationV2ProjectedTurnItem["item"]): boole
 }
 
 /**
- * Derives the live borderless activity status for an in-progress bot turn.
- * Hides once assistant text starts streaming unless a newer tool runs mid-turn.
+ * The live activity row for a running bot turn. A reply that is streaming text is its own sign of
+ * life; once the text stops and the turn is still running (tools, more thought), the row returns,
+ * naming the active tool when there is one.
  */
 export function deriveBotLiveActivity(input: {
   readonly items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>;
@@ -552,36 +573,20 @@ export function deriveBotLiveActivity(input: {
   }
   const activeTurnItems = input.items.slice(turnStart);
 
-  let lastAssistantIndex = -1;
-  let lastAssistantHasText = false;
-  for (let index = activeTurnItems.length - 1; index >= 0; index -= 1) {
-    const candidate = activeTurnItems[index]?.item;
-    if (candidate?.type === "assistant_message") {
-      lastAssistantIndex = index;
-      lastAssistantHasText = input.latestAssistantHasText ?? candidate.text.trim().length > 0;
-      break;
-    }
-  }
-
-  for (let index = activeTurnItems.length - 1; index > lastAssistantIndex; index -= 1) {
-    const candidate = activeTurnItems[index]?.item;
-    if (!candidate || !isTurnItemActive(candidate)) continue;
-    const kind = classifyBotActivityItem(candidate);
-    if (kind !== null) return { kind };
-  }
-
-  if (lastAssistantIndex >= 0 && lastAssistantHasText) {
+  const last = activeTurnItems.at(-1)?.item;
+  if (
+    last?.type === "assistant_message" &&
+    last.streaming &&
+    (input.latestAssistantHasText ?? last.text.trim().length > 0)
+  ) {
     return null;
   }
 
   for (let index = activeTurnItems.length - 1; index >= 0; index -= 1) {
     const candidate = activeTurnItems[index]?.item;
-    if (!candidate) continue;
+    if (!candidate || !isTurnItemActive(candidate)) continue;
     const kind = classifyBotActivityItem(candidate);
-    if (kind !== null && isTurnItemActive(candidate)) {
-      return { kind };
-    }
+    if (kind !== null) return { kind };
   }
-
   return { kind: "thinking" };
 }

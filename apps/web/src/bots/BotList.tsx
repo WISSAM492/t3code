@@ -1,4 +1,5 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -14,17 +15,30 @@ import {
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../hooks/useSettings";
+import { useTimelineVisibleTurnItems } from "../state/entities";
 import { useNavigateToMainApp } from "../components/sidebar/mainAppLocation";
 import { environmentCatalog } from "../connection/catalog";
 import { useAtomCommand } from "../state/use-atom-command";
 
 import { BotAvatar, MainBotBadge } from "./BotAvatar";
 import { formatBotListTime } from "./botTime";
-import { filterBotList, previewText, type BotListEntry } from "./botModel";
+import { filterBotList, latestMessagePreview, type BotListEntry } from "./botModel";
 import { botsViewTransition } from "./botsTransition";
 import { BotsPullIndicator, useBotsPullToRefresh } from "./useBotsPullToRefresh";
 import { focusWithoutKeyboardPan } from "./useBotsVisualViewport";
+
+/**
+ * The last message of the bot's newest conversation. Conversation summaries carry no message text,
+ * so the row reads the recent page of that conversation; it changes when a message finishes, not
+ * with every streamed word.
+ */
+function useLatestMessagePreview(entry: BotListEntry): string {
+  const ref =
+    entry.thread === null ? null : scopeThreadRef(entry.project.environmentId, entry.thread.id);
+  return latestMessagePreview(useTimelineVisibleTurnItems(ref)) ?? "";
+}
 
 function BotRow({
   entry,
@@ -37,8 +51,7 @@ function BotRow({
 }) {
   const resolve = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  // Shells leave message bodies out, so the row shows the conversation's title.
-  const preview = entry.thread === null ? "" : previewText(entry.thread.title);
+  const preview = useLatestMessagePreview(entry);
   return (
     <Link
       to="/bots/$environmentId/$projectId"
@@ -71,8 +84,8 @@ function BotRow({
         </span>
         <span className="flex items-center gap-2">
           <span
-            className="min-w-0 flex-1 truncate text-left text-sm leading-snug text-bots-muted [unicode-bidi:plaintext]"
-            dir="auto"
+            className="min-w-0 flex-1 truncate text-start text-sm leading-snug text-bots-muted"
+            dir={entry.running ? "auto" : (textDirection(preview) ?? "auto")}
           >
             {entry.running ? <T>Working…</T> : preview}
           </span>
@@ -154,7 +167,7 @@ function BotRailItem({
 }) {
   const resolve = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const preview = entry.thread === null ? "" : previewText(entry.thread.title);
+  const preview = useLatestMessagePreview(entry);
 
   return (
     <RailTooltip
@@ -180,8 +193,8 @@ function BotRailItem({
           </div>
           {entry.running || preview !== "" ? (
             <p
-              className="line-clamp-2 text-left text-xs leading-relaxed text-bots-muted [unicode-bidi:plaintext]"
-              dir="auto"
+              className="line-clamp-2 text-start text-xs leading-relaxed text-bots-muted"
+              dir={entry.running ? "auto" : (textDirection(preview) ?? "auto")}
             >
               {entry.running ? <T>Working…</T> : preview}
             </p>

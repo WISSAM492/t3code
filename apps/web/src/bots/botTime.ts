@@ -21,6 +21,11 @@ function timeOfDay(date: Date, timestampFormat: TimestampFormat): string {
   }).format(date);
 }
 
+/** A message's own time, revealed by swiping the chat sideways. */
+export function formatBotMessageTime(date: Date, timestampFormat: TimestampFormat): string {
+  return timeOfDay(date, timestampFormat);
+}
+
 /** A list row's stamp: the time today, "Yesterday", then a short date. */
 export function formatBotListTime(
   iso: string,

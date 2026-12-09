@@ -2926,7 +2926,7 @@ code {
   /* Matte dark charcoal canvas matching Grok Bot, so mascots and glass pills stand out cleanly. */
   @variant dark {
     --bots-bg: #141414;
-    --bots-panel: #121213;
+    --bots-panel: #0e0e0e;
     --bots-surface: #1e1e20;
     --bots-surface-elevated: #3b3b3e;
     --bots-surface-hover: #46464a;
@@ -3315,6 +3315,46 @@ code {
   }
 }
 
+/* Phone chat swipes (useBotsMessageSwipes): a message's time waits past the right edge, and
+   the reply icon waits behind the message until a drag reveals it. */
+@utility bots-swipe-time {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 24px);
+  translate: 0 -50%;
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--bots-faint);
+  pointer-events: none;
+}
+
+@utility bots-swipe-reply {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  display: flex;
+  width: 32px;
+  height: 32px;
+  translate: 0 -50%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: var(--bots-surface-elevated);
+  color: var(--bots-muted);
+  opacity: 0;
+  scale: 0.7;
+  pointer-events: none;
+  transition:
+    scale 200ms var(--bots-ease-bounce),
+    color var(--bots-dur-fast) ease;
+
+  &[data-armed] {
+    scale: 1;
+    color: var(--bots-text);
+  }
+}
+
 /* The list under a bot's screen paints only while a back swipe reveals it. */
 @utility bots-stack-under {
   &[data-covered]:not([data-revealed]) {
@@ -3646,6 +3686,37 @@ html[data-bots-viewport-lock] body {
 
 @utility bots-rail-transition {
   transition: width var(--bots-dur-drawer) var(--bots-ease-spring);
+
+  /* The drag edge sets the width directly while it moves. */
+  &[data-resizing] {
+    transition: none;
+  }
+}
+
+/* The sidebar's drag edge: a hairline that shows on hover, focus, and while dragging. */
+@utility bots-rail-handle {
+  touch-action: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    width: 1px;
+    background: var(--bots-divider);
+    opacity: 0;
+    transition: opacity var(--bots-dur-fast) ease;
+  }
+
+  &:hover::after,
+  &:focus-visible::after,
+  &:active::after {
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
 }
 
 @utility bots-rail-popover {

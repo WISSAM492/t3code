@@ -25,9 +25,15 @@ import {
   isStandaloneApp,
   replaceBotsHistory,
 } from "./botsNativeFeel";
+import {
+  BOTS_SIDEBAR_DEFAULT_WIDTH,
+  BotsSidebarResizer,
+  clampSidebarWidth,
+} from "./BotsSidebarResizer";
 import { useBotsVisualViewport } from "./useBotsVisualViewport";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "t3code:bots-sidebar-collapsed";
+const SIDEBAR_WIDTH_STORAGE_KEY = "t3code:bots-sidebar-width";
 const BOTS_SANS_FONT_STACK =
   '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", "IBM Plex Sans Arabic", system-ui, sans-serif';
 
@@ -36,6 +42,23 @@ function readSidebarCollapsed(): boolean {
     return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "1";
   } catch {
     return false;
+  }
+}
+
+function readSidebarWidth(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+    return stored > 0 ? clampSidebarWidth(stored) : BOTS_SIDEBAR_DEFAULT_WIDTH;
+  } catch {
+    return BOTS_SIDEBAR_DEFAULT_WIDTH;
+  }
+}
+
+function storeSidebarPreference(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage may be unavailable in private browsing modes.
   }
 }
 
@@ -50,20 +73,21 @@ export function BotsShell() {
   const settings = useClientSettings();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
   const [browserOpen, setBrowserOpen] = useState(false);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const screenLayerRef = useRef<HTMLDivElement | null>(null);
   const listLayerRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   useBotsVisualViewport(shellRef, compact);
-  const toggleCollapsed = () => {
-    const next = !collapsed;
+  const setSidebarCollapsed = (next: boolean) => {
     setCollapsed(next);
-    try {
-      window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0");
-    } catch {
-      // Storage may be unavailable in private browsing modes.
-    }
+    storeSidebarPreference(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+  };
+  const toggleCollapsed = () => setSidebarCollapsed(!collapsed);
+  const resizeSidebar = (width: number) => {
+    setSidebarWidth(width);
+    storeSidebarPreference(SIDEBAR_WIDTH_STORAGE_KEY, String(width));
   };
   const active =
     params.environmentId === undefined || params.projectId === undefined
@@ -220,10 +244,17 @@ export function BotsShell() {
         {!compact ? (
           <aside
             className={cn(
-              "bots-rail-transition flex shrink-0 flex-col bg-bots-panel [--bots-bg:var(--bots-panel)]",
-              collapsed ? "w-19 border-e border-bots-divider" : "w-85",
+              "bots-rail-transition relative flex shrink-0 flex-col bg-bots-panel [--bots-bg:var(--bots-panel)]",
+              collapsed && "w-19 border-e border-bots-divider",
             )}
+            style={collapsed ? undefined : { width: sidebarWidth }}
           >
+            <BotsSidebarResizer
+              collapsed={collapsed}
+              width={sidebarWidth}
+              onCollapsedChange={setSidebarCollapsed}
+              onWidthChange={resizeSidebar}
+            />
             <BotList
               entries={entries}
               activeKey={activeKey}

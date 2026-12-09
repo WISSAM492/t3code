@@ -10,6 +10,7 @@ import {
   deriveBotLiveActivity,
   fileBadge,
   formatBotReplyMessage,
+  latestMessagePreview,
   parseBotReplyMessage,
   previewText,
   withoutContextReferences,
@@ -52,6 +53,24 @@ describe("buildBotTimeline", () => {
         row.kind === "divider" ? "|" : row.kind === "notice" ? row.notice.id : row.message.id,
       ),
     ).toEqual(["|", "a", "b", "failed", "|", "c", "|", "d"]);
+  });
+});
+
+describe("latestMessagePreview", () => {
+  it("shows the newest message with words, not the conversation title", () => {
+    expect(
+      latestMessagePreview([
+        item("user_message", "u", "2026-12-05T10:00:00Z", "make a bot"),
+        item("assistant_message", "a", "2026-12-05T10:00:10Z", "**Done.** Meet *Joker*."),
+        item("assistant_message", "files", "2026-12-05T10:00:20Z", "  "),
+      ]),
+    ).toBe("Done. Meet Joker.");
+    expect(
+      latestMessagePreview([
+        item("user_message", "u", "2026-12-05T10:00:00Z", formatBotReplyMessage("old", "thanks!")),
+      ]),
+    ).toBe("thanks!");
+    expect(latestMessagePreview([])).toBeNull();
   });
 });
 
@@ -177,7 +196,7 @@ describe("deriveBotLiveActivity", () => {
     ).toBe("working");
   });
 
-  it("tracks active turn state, hides once assistant text streams, and reappears for mid-turn tools", () => {
+  it("shows activity for a running turn except while reply text streams", () => {
     const userMsg = item("user_message", "u1", "2026-12-08T01:00:00Z", "check x.com");
     expect(deriveBotLiveActivity({ items: [userMsg], running: false })).toBeNull();
     expect(deriveBotLiveActivity({ items: [userMsg], running: true })).toEqual({
@@ -225,5 +244,21 @@ describe("deriveBotLiveActivity", () => {
         latestAssistantHasText: true,
       }),
     ).toEqual({ kind: "searching_web" });
+
+    // The bot said what it is about to do and is still working: it is thinking, not done.
+    const finishedAssistant = projectedItem({
+      id: "a2",
+      type: "assistant_message",
+      text: "Creating the new bot now.",
+      streaming: false,
+      status: "completed",
+    });
+    expect(
+      deriveBotLiveActivity({
+        items: [userMsg, finishedAssistant],
+        running: true,
+        latestAssistantHasText: true,
+      }),
+    ).toEqual({ kind: "thinking" });
   });
 });

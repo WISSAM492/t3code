@@ -18,6 +18,7 @@ import {
   ChevronLeftIcon,
   GlobeIcon,
   MessageSquarePlusIcon,
+  ReplyIcon,
   SlidersHorizontalIcon,
 } from "lucide-react";
 import {
@@ -69,6 +70,7 @@ import {
   formatBotReplyMessage,
   isThreadRunning,
   isThreadUnread,
+  itemTime,
   parseBotReplyMessage,
   type BotActivityKind,
   type BotChatMessage,
@@ -78,8 +80,9 @@ import {
 import { BotAttachment, BotAttachmentContext, BotFileSheet } from "./BotAttachments";
 import { BotMessageMenu, useLongPress, type BotMessageMenuTarget } from "./BotMessageMenu";
 import { BotNoticeRow } from "./BotNoticeRow";
+import { useBotsMessageSwipes } from "./useBotsMessageSwipes";
 import { useMessageReactions } from "./botReactions";
-import { formatBotDividerTime } from "./botTime";
+import { formatBotDividerTime, formatBotMessageTime } from "./botTime";
 import { botsViewTransition } from "./botsTransition";
 
 const NEAR_BOTTOM_PX = 96;
@@ -322,6 +325,35 @@ function UserBubble({
   );
 }
 
+/**
+ * Phone message row for the chat's swipe gestures (useBotsMessageSwipes): the reply icon that a
+ * rightward drag reveals, and the time that sits past the edge until a leftward drag shows it.
+ */
+function BotSwipeRow({
+  message,
+  enabled,
+  children,
+}: {
+  readonly message: BotChatMessage;
+  readonly enabled: boolean;
+  readonly children: ReactNode;
+}) {
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  if (!enabled) return children;
+  const at = itemTime(message);
+  return (
+    <div className="relative flex flex-col" data-bots-swipe-row={message.id}>
+      <span aria-hidden="true" data-bots-swipe-reply="" className="bots-swipe-reply">
+        <ReplyIcon className="size-4" />
+      </span>
+      {children}
+      <time dateTime={at.toISOString()} className="bots-swipe-time">
+        {formatBotMessageTime(at, timestampFormat)}
+      </time>
+    </div>
+  );
+}
+
 function Divider({ at }: { readonly at: Date }) {
   const resolve = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -512,6 +544,18 @@ export function BotChat({
     setReplyTarget({ messageId, authorName, preview });
     composerInputRef.current?.focus();
   };
+
+  const replyToMessage = (messageId: string) => {
+    const row = rows.find((entry) => entry.kind === "message" && entry.message.id === messageId);
+    if (row?.kind !== "message") return;
+    if (row.message.type === "user_message") {
+      const { body } = parseBotReplyMessage(withoutContextReferences(row.message.text));
+      startReply(messageId, gt`You`, body);
+    } else {
+      startReply(messageId, project.title, row.message.text);
+    }
+  };
+  useBotsMessageSwipes(scroller, compact, replyToMessage);
 
   const jumpToQuotedMessage = (quote: string) => {
     const needle = quote.replace(/…$/u, "").trim();
@@ -870,7 +914,7 @@ export function BotChat({
 
         <div
           ref={scroller}
-          className="bots-scroll min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
+          className="bots-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto scrollbar-gutter-both"
           onWheel={(event) => {
             if (event.deltaY < 0) pinned.current = false;
           }}
@@ -919,48 +963,50 @@ export function BotChat({
               ) : row.kind === "notice" ? (
                 <BotNoticeRow key={row.key} notice={row.notice} />
               ) : row.message.type === "user_message" ? (
-                <UserBubble
-                  key={row.key}
-                  message={row.message}
-                  threadKey={reactionThreadKey}
-                  animate={timelineMotion.enteringKeys.has(row.key)}
-                  highlighted={highlightedMessageId === row.message.id}
-                  compact={compact}
-                  onOpenMenu={(bubble, copyText) =>
-                    setMessageMenu({
-                      threadKey: reactionThreadKey,
-                      messageId: row.message.id,
-                      side: "end",
-                      copyText,
-                      bubble,
-                      onReply: () => startReply(row.message.id, gt`You`, copyText),
-                    })
-                  }
-                  onReply={(text) => startReply(row.message.id, gt`You`, text)}
-                  onJumpToQuote={jumpToQuotedMessage}
-                />
+                <BotSwipeRow key={row.key} message={row.message} enabled={compact}>
+                  <UserBubble
+                    message={row.message}
+                    threadKey={reactionThreadKey}
+                    animate={timelineMotion.enteringKeys.has(row.key)}
+                    highlighted={highlightedMessageId === row.message.id}
+                    compact={compact}
+                    onOpenMenu={(bubble, copyText) =>
+                      setMessageMenu({
+                        threadKey: reactionThreadKey,
+                        messageId: row.message.id,
+                        side: "end",
+                        copyText,
+                        bubble,
+                        onReply: () => startReply(row.message.id, gt`You`, copyText),
+                      })
+                    }
+                    onReply={(text) => startReply(row.message.id, gt`You`, text)}
+                    onJumpToQuote={jumpToQuotedMessage}
+                  />
+                </BotSwipeRow>
               ) : threadRef === null ? null : (
-                <AssistantBubble
-                  key={row.key}
-                  message={row.message}
-                  threadKey={reactionThreadKey}
-                  threadRef={threadRef}
-                  cwd={project.workspaceRoot}
-                  animate={timelineMotion.enteringKeys.has(row.key)}
-                  highlighted={highlightedMessageId === row.message.id}
-                  compact={compact}
-                  onOpenMenu={(bubble, copyText) =>
-                    setMessageMenu({
-                      threadKey: reactionThreadKey,
-                      messageId: row.message.id,
-                      side: "start",
-                      copyText,
-                      bubble,
-                      onReply: () => startReply(row.message.id, project.title, copyText),
-                    })
-                  }
-                  onReply={(text) => startReply(row.message.id, project.title, text)}
-                />
+                <BotSwipeRow key={row.key} message={row.message} enabled={compact}>
+                  <AssistantBubble
+                    message={row.message}
+                    threadKey={reactionThreadKey}
+                    threadRef={threadRef}
+                    cwd={project.workspaceRoot}
+                    animate={timelineMotion.enteringKeys.has(row.key)}
+                    highlighted={highlightedMessageId === row.message.id}
+                    compact={compact}
+                    onOpenMenu={(bubble, copyText) =>
+                      setMessageMenu({
+                        threadKey: reactionThreadKey,
+                        messageId: row.message.id,
+                        side: "start",
+                        copyText,
+                        bubble,
+                        onReply: () => startReply(row.message.id, project.title, copyText),
+                      })
+                    }
+                    onReply={(text) => startReply(row.message.id, project.title, text)}
+                  />
+                </BotSwipeRow>
               ),
             )}
             {liveActivity !== null ? (

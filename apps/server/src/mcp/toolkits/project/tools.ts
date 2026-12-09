@@ -1,5 +1,7 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
 import {
+  BOT_ACCENT_COLORS,
+  BOT_AVATAR_SHAPES,
   clampedPositiveInt,
   NonNegativeInt,
   ModelSelection,
@@ -105,11 +107,18 @@ const ProjectCreateTool = Tool.make("t3_project_create", {
 }).annotate(Tool.Destructive, true);
 const ProjectUpdateTool = Tool.make("t3_project_update", {
   ...shared,
-  description: "Update one project's settings. Omitted fields are unchanged.",
+  description:
+    "Update one project's settings. Omitted fields are unchanged. A bot's look in Bots is `botAvatar`; `projectIcon` only shows in the coding sidebar.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,
     ...ProjectUpdatePayload.fields,
+    botAvatar: Schema.optional(
+      Schema.Struct({
+        shape: Schema.optional(Schema.Literals(BOT_AVATAR_SHAPES)),
+        color: Schema.optional(Schema.Literals(BOT_ACCENT_COLORS)),
+      }).annotate({ description: "Bots only. Omitted parts stay as they are." }),
+    ),
   }),
 }).annotate(Tool.Destructive, true);
 const ProjectDeleteTool = Tool.make("t3_project_delete", {

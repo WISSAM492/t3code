@@ -750,11 +750,41 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
   ),
-  t3_project_update: McpToolAccess.writesEnvironment((input) =>
+  t3_project_update: McpToolAccess.writesEnvironment(({ botAvatar, ...input }) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;
+      // The look is merged into the bot as it is now, so its prompt and other settings stay.
+      const bot =
+        botAvatar === undefined
+          ? undefined
+          : yield* projects.getById(input.projectId).pipe(
+              Effect.mapError(unavailable),
+              Effect.flatMap((project) => {
+                const current = Option.getOrUndefined(project)?.bot;
+                return current == null
+                  ? Effect.fail(
+                      new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message: Option.isNone(project)
+                          ? "The project was not found."
+                          : "This project is not a bot, so it has no bot look; use projectIcon for a coding project.",
+                      }),
+                    )
+                  : Effect.succeed({
+                      ...current,
+                      avatar: {
+                        shape: botAvatar.shape ?? current.avatar.shape,
+                        color: botAvatar.color ?? current.avatar.color,
+                      },
+                    });
+              }),
+            );
       const updated = yield* projects
-        .update({ ...input, commandId: yield* newCommandId() })
+        .update({
+          ...input,
+          ...(bot === undefined ? {} : { bot }),
+          commandId: yield* newCommandId(),
+        })
         .pipe(Effect.mapError(projectFailure));
       return (yield* withSavedProjectSettings)(updated);
     }),

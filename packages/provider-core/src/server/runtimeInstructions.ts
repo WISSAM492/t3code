@@ -1,5 +1,7 @@
 import {
   type AgentFeedbackMode,
+  BOT_ACCENT_COLORS,
+  BOT_AVATAR_SHAPES,
   includesT3Instructions,
   type SystemPromptOverride,
 } from "@t3tools/contracts";
@@ -45,6 +47,12 @@ export const BOT_ENVIRONMENT_INSTRUCTIONS = [
     "to locate the target bot's `projectId` by name, then call `t3_thread_list({ projectId })`; if a thread exists,",
     "use `t3_thread_send`, `t3_thread_read`, or `t3_thread_wait`; if it has no threads yet (`[]`), call",
     "`t3_thread_launch({ projectId, title, message })` instead. If asked to create a new bot, use `t3_project_create` with `bot` metadata.",
+  ].join(" "),
+  [
+    "- Bot Looks: A bot is a character in Bots, not a coding project; speak of it as a bot, never a project.",
+    `Its look is an avatar: shape ${BOT_AVATAR_SHAPES.join(", ")}; color ${BOT_ACCENT_COLORS.join(", ")}.`,
+    "Pick one that fits when you create a bot, and change it when asked with",
+    "`t3_project_update({ projectId, botAvatar: { shape, color } })`. `projectIcon` does not show in Bots.",
   ].join(" "),
 ].join("\n");
 
